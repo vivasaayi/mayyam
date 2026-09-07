@@ -1,21 +1,8 @@
 name: Docker Image CI
 
+# Automatic container builds are temporarily paused to control GitHub Actions
+# spend. Manual validation remains available from the Actions tab.
 on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-    paths:
-      - '.github/workflows/docker-image.yml'
-      - '.dockerignore'
-      - 'Dockerfile'
-      - 'Dockerfile.base'
-      - 'docker-compose*.yml'
-      - 'backend/**'
-      - 'frontend/**'
-      - 'docker/**'
-      - 'scripts/validate-build-optimization.sh'
-      - 'scripts/backend-base-image-ref.sh'
   workflow_dispatch:
 
 env:

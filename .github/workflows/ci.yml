@@ -4,11 +4,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
 
+# Automatic CI is temporarily paused to control GitHub Actions spend.
+# Keep manual runs available while the build pipeline is being optimized.
 on:
-  push:
-    branches: ["**"]
-  pull_request:
-    branches: ["**"]
   workflow_dispatch:
 
 concurrency:
