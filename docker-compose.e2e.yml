@@ -1,0 +1,54 @@
+services:
+  postgres-inventory:
+    image: postgres:14-alpine
+    environment:
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: inventory-test-password
+      POSTGRES_DB: inventory_target
+    volumes:
+      - inventory_data:/var/lib/postgresql/data
+      - ./scripts/e2e-postgres-fixture.sql:/docker-entrypoint-initdb.d/001-fixture.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory_target"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  postgres:
+    ports: !reset []
+  mysql:
+    ports: !reset []
+  zookeeper:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  localstack:
+    ports: !reset []
+  backend:
+    restart: "no"
+    image: ${MAYYAM_E2E_BACKEND_IMAGE:-mayyam-e2e-backend:local}
+    depends_on:
+      postgres-inventory:
+        condition: service_healthy
+    build:
+      dockerfile: Dockerfile.e2e
+      args:
+        BACKEND_BASE_IMAGE: ${MAYYAM_E2E_BASE_IMAGE:?run scripts/e2e.sh}
+    ports: !override
+      - "127.0.0.1::8085"
+    environment:
+      CONFIG_FILE: /usr/src/app/config.e2e.yml
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
+    command: ["bash", "-c", "cargo rustc --release --locked --bin mayyam -- -C link-arg=-fuse-ld=lld && exec target/release/mayyam server"]
+    healthcheck:
+      start_period: 1800s
+  frontend:
+    image: ${MAYYAM_E2E_FRONTEND_IMAGE:-mayyam-e2e-frontend:local}
+    ports: !override
+      - "127.0.0.1::3000"
+    environment:
+      REACT_APP_API_URL: ${MAYYAM_E2E_API_URL:-http://127.0.0.1:1}
+
+volumes:
+  inventory_data:

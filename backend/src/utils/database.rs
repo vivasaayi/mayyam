@@ -151,7 +151,7 @@ pub async fn connect_to_dynamic_database(
                 db_name
             )
         }
-        "postgres" => {
+        "postgres" | "postgresql" => {
             let db_name = conn_model.database_name.as_deref().unwrap_or("postgres");
             format!(
                 "postgres://{}:{}@{}:{}/{}",
@@ -201,7 +201,7 @@ pub async fn test_database_connection(
                 .await
                 .map_err(AppError::Database)?;
         }
-        "postgres" => {
+        "postgres" | "postgresql" => {
             use sea_orm::{ConnectionTrait, DbBackend, Statement};
             let _result = conn
                 .execute(Statement::from_string(

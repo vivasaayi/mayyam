@@ -1,0 +1,5 @@
+ARG BACKEND_BASE_IMAGE=mayyam-e2e-backend-base:local
+FROM ${BACKEND_BASE_IMAGE}
+RUN apt-get update && apt-get install -y --no-install-recommends lld && rm -rf /var/lib/apt/lists/*
+WORKDIR /usr/src/app
+CMD ["bash", "-c", "cargo rustc --release --locked --bin mayyam -- -C link-arg=-fuse-ld=lld && exec target/release/mayyam server"]
