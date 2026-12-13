@@ -101,7 +101,8 @@ jobs:
           AWS_ACCESS_KEY_ID: test
           AWS_SECRET_ACCESS_KEY: test
         run: |
-          chmod +x ./scripts/run-integration-tests.sh
+          # The docker-container builder cannot see images loaded into the runner's engine.
+          docker buildx use default
           ./scripts/run-integration-tests.sh
       - name: Publish integration test logs
         if: ${{ always() && steps.should_run_integration.outputs.run == 'true' }}
@@ -157,6 +158,7 @@ jobs:
         env:
           BACKEND_BASE_IMAGE: mayyam-backend-base:latest
         run: |
+          docker buildx use default
           docker compose --profile dev --profile test up -d backend-uat frontend-uat
       - name: Run Playwright tests
         env:
