@@ -227,9 +227,13 @@ integration-tests = []
 performance-tests = []
 
 [profile.dev]
-# Speeds up debug linking on macOS and linux
+# Keep source locations for Mayyam backtraces in development and tests.
+debug = "line-tables-only"
 split-debuginfo = "unpacked"
 
+# Generated SDKs dominate the size of the shared debug and test cache.
+[profile.dev.package."*"]
+debug = false
+
 [profile.test]
-# Optimize test compilation speed at the slight cost of runtime speed
 opt-level = 0
