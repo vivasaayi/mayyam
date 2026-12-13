@@ -83,6 +83,12 @@ assert_present 'COPY backend/crates ' Dockerfile
 assert_present 'COPY crates ' backend/Dockerfile.dev
 assert_present 'COPY crates ' backend/Dockerfile.test
 
+# The integration stack mounts its own debug target. A release build in its
+# base image would compile the entire SDK without making the tests faster.
+assert_present 'AS tools' Dockerfile.base
+assert_present 'target: tools' .github/workflows/ci.yml
+assert_present 'cargo nextest run --locked --profile ci --features integration-tests' docker-compose.local.yml
+
 if ((failures > 0)); then
     exit 1
 fi

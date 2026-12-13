@@ -120,7 +120,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
-      start_period: 120s
+      start_period: ${BACKEND_START_PERIOD:-120s}
 
   frontend:
     build:
@@ -168,7 +168,7 @@ services:
     working_dir: /usr/src/app
     # Suite is gated behind the `integration-tests` feature and lives in
     # tests/integration_tests.rs; nextest emits JUnit via [profile.ci.junit].
-    command: bash -lc "mkdir -p test-results && cargo nextest run --profile ci --features integration-tests"
+    command: bash -c "mkdir -p test-results && cargo nextest run --locked --profile ci --features integration-tests"
 
 volumes:
   postgres_data:

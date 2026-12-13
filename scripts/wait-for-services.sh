@@ -26,13 +26,10 @@ wait_for() {
 
 echo "Waiting for services to become ready" 
 
-# Postgres
-wait_for "postgres:5432" 60
-# MySQL
-wait_for "mysql:3306" 60
-# Kafka (plain port)
-wait_for "kafka:29092" 60
-# Localstack
-wait_for "localstack:4566" 120
+# These probes run on the host, using the ports published by docker-compose.local.yml.
+wait_for "127.0.0.1:5432" 60
+wait_for "127.0.0.1:3306" 60
+wait_for "127.0.0.1:9092" 60
+wait_for "127.0.0.1:4566" 120
 
 echo "All services are available"

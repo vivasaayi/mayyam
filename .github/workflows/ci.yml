@@ -80,19 +80,23 @@ jobs:
       - name: Set up Docker Buildx
         if: ${{ steps.should_run_integration.outputs.run == 'true' }}
         uses: docker/setup-buildx-action@v3.12.0
-      - name: Build backend base image for CI
+      - name: Build Rust tools for integration tests
         if: ${{ steps.should_run_integration.outputs.run == 'true' }}
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.base
+          # Compose builds debug and test artifacts in a shared target volume.
+          target: tools
           load: true
           tags: mayyam-backend-base:latest
-          cache-from: type=gha,scope=mayyam-backend-base
-          cache-to: type=gha,mode=max,scope=mayyam-backend-base
+          cache-from: type=gha,scope=mayyam-integration-tools
+          cache-to: type=gha,mode=max,scope=mayyam-integration-tools
       - name: Run integration tests stack
         if: ${{ steps.should_run_integration.outputs.run == 'true' }}
         env:
+          # Allow the cold Rust build to finish. A successful probe still starts tests immediately.
+          BACKEND_START_PERIOD: 45m
           AWS_REGION: us-east-1
           AWS_ACCESS_KEY_ID: test
           AWS_SECRET_ACCESS_KEY: test

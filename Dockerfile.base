@@ -5,7 +5,7 @@ ARG RUST_VERSION=1.94
 ARG SCCACHE_VERSION=0.14.0
 ARG CARGO_BUILD_JOBS=4
 
-FROM rust:${RUST_VERSION}-slim-bookworm
+FROM rust:${RUST_VERSION}-slim-bookworm AS tools
 
 ARG TARGETARCH
 ARG SCCACHE_VERSION
@@ -60,6 +60,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     rm -rf /tmp/cargo-watch* /tmp/sccache* /var/lib/apt/lists/*
 
 RUN sccache --version
+
+FROM tools AS dependencies
 
 COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates/aws-inventory/Cargo.toml crates/aws-inventory/
