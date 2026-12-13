@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use sea_orm::{ConnectOptions, Database, DatabaseConnection};
+use mayyam::models::aws_account;
+use sea_orm::{ConnectOptions, ConnectionTrait, Database, DatabaseConnection, Schema};
 use tempfile::TempDir;
 use tokio::sync::OnceCell;
 
@@ -35,6 +36,9 @@ impl TestDb {
             .sqlx_logging(false);
 
         let connection = Database::connect(options).await?;
+        let backend = connection.get_database_backend();
+        let accounts = Schema::new(backend).create_table_from_entity(aws_account::Entity);
+        connection.execute(backend.build(&accounts)).await?;
 
         Ok(Self {
             connection,

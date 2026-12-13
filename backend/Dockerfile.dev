@@ -24,6 +24,7 @@ COPY .cargo ./.cargo
 
 # Copy source code
 COPY src ./src/
+COPY crates ./crates/
 COPY migrations ./migrations/
 COPY config.default.yml config.yml ./
 
@@ -46,11 +47,11 @@ EXPOSE 8080
 # Default command for development with stable hot reloading and faster iterates
 CMD ["cargo", "watch", \
      "--watch", "src", \
+     "--watch", "crates", \
      "--watch", "Cargo.toml", \
+     "--watch", "Cargo.lock", \
      "--ignore", "target", \
      "--ignore", "*.log", \
      "--ignore", "logs", \
      "--ignore", "**/.*", \
-     "--delay", "2000", \
-     "-x", "check", \
-     "-x", "run -- server"]
+     "-x", "run --bin mayyam -- server"]

@@ -67,6 +67,22 @@ fi
 # This unused direct dependency pins a third Smithy HTTP version into the graph.
 assert_absent "aws-smithy-http =" backend/Cargo.toml
 
+# Preserve dependency caches on shutdown and rebuild once per source change.
+assert_absent 'down --volumes' scripts/bootstrap.sh
+assert_absent '"--delay", "2000"' backend/Dockerfile.dev
+assert_absent '"-x", "check"' backend/Dockerfile.dev
+assert_present '"--watch", "crates"' backend/Dockerfile.dev
+
+# Each workspace manifest must participate in the dependency image cache key.
+assert_present 'backend/crates/*/Cargo.toml' scripts/backend-base-image-ref.sh
+for manifest in backend/crates/*/Cargo.toml; do
+    assert_present "COPY $manifest " Dockerfile.base
+    assert_present "COPY $manifest " Dockerfile
+done
+assert_present 'COPY backend/crates ' Dockerfile
+assert_present 'COPY crates ' backend/Dockerfile.dev
+assert_present 'COPY crates ' backend/Dockerfile.test
+
 if ((failures > 0)); then
     exit 1
 fi

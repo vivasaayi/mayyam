@@ -141,6 +141,7 @@ services:
         condition: service_healthy
 
   integration-tests:
+    profiles: ["test"]
     build:
       context: ./backend
       dockerfile: Dockerfile.test
@@ -161,6 +162,9 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/usr/src/app
+      - backend_target:/usr/src/app/target
+      - cargo_registry:/usr/local/cargo/registry
+      - cargo_git:/usr/local/cargo/git
     working_dir: /usr/src/app
     # Suite is gated behind the `integration-tests` feature and lives in
     # tests/integration_tests.rs; nextest emits JUnit via [profile.ci.junit].

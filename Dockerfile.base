@@ -62,11 +62,20 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN sccache --version
 
 COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates/aws-inventory/Cargo.toml crates/aws-inventory/
+COPY backend/crates/kafka-inventory/Cargo.toml crates/kafka-inventory/
+COPY backend/crates/mysql-inventory/Cargo.toml crates/mysql-inventory/
+COPY backend/crates/posture/Cargo.toml crates/posture/
 
 # Compile the backend dependency graph, including the AWS SDK crates.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/var/cache/sccache,sharing=locked \
+    set -e; \
+    for package in crates/*; do \
+        mkdir -p "$package/src"; \
+        touch "$package/src/lib.rs"; \
+    done; \
     mkdir -p src/bin && \
     echo "pub fn dummy() {}" > src/lib.rs && \
     echo "fn main() {}" > src/main.rs && \
@@ -78,7 +87,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 # Remove only the local crate artifacts so downstream builds can relink quickly
 # while keeping compiled third-party dependencies in the image.
-RUN rm -rf src \
+RUN rm -rf src crates \
+           target/release/deps/libmayyam* \
            target/release/deps/mayyam* \
            target/release/mayyam* \
            target/release/.fingerprint/mayyam*

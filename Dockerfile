@@ -66,10 +66,19 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN sccache --version
 
 COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates/aws-inventory/Cargo.toml crates/aws-inventory/
+COPY backend/crates/kafka-inventory/Cargo.toml crates/kafka-inventory/
+COPY backend/crates/mysql-inventory/Cargo.toml crates/mysql-inventory/
+COPY backend/crates/posture/Cargo.toml crates/posture/
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/var/cache/sccache,sharing=locked \
+    set -e; \
+    for package in crates/*; do \
+        mkdir -p "$package/src"; \
+        touch "$package/src/lib.rs"; \
+    done; \
     mkdir -p src/bin && \
     echo "pub fn dummy() {}" > src/lib.rs && \
     echo "fn main() {}" > src/main.rs && \
@@ -79,7 +88,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked --bin mayyam && \
     (sccache --show-stats || true)
 
-RUN rm -rf src \
+RUN rm -rf src crates \
+           target/release/deps/libmayyam* \
            target/release/deps/mayyam* \
            target/release/mayyam* \
            target/release/.fingerprint/mayyam*
@@ -94,6 +104,7 @@ WORKDIR /usr/src/app
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 
 COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/crates ./crates/
 COPY backend/src ./src/
 COPY backend/migrations ./migrations/
 COPY backend/config.default.yml backend/config.yml ./

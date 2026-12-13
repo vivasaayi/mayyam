@@ -15,6 +15,6 @@
 pub mod ai_llm_analytics;
 pub mod aws_analytics;
 pub mod cloudwatch_analytics;
-pub mod kafka_analytics;
+pub use mayyam_kafka_inventory as kafka_analytics;
 pub mod mysql_analytics;
 pub mod postgres_analytics;
