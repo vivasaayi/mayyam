@@ -1,2 +1,5 @@
 [build]
 rustc-wrapper = ".cargo/rustc-wrapper.sh"
+
+[alias]
+inventory-test = "test --locked --workspace --exclude mayyam --lib"

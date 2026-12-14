@@ -13,12 +13,12 @@
 // limitations under the License.
 
 
-import { test, expect } from '@playwright/test';
+import { test, expect, followSidebarLink } from './utils/session';
 
 test.describe('Cost Analytics Page', () => {
   test('should load cost analytics page', async ({ page }) => {
     // Navigate to the cost analytics page
-    await page.goto('http://localhost:3000/cost-analytics');
+    await page.goto('/cost-analytics');
 
     // Check if the page title is present
     await expect(page.locator('h1').filter({ hasText: 'AWS Cost Analytics' })).toBeVisible();
@@ -37,7 +37,7 @@ test.describe('Cost Analytics Page', () => {
   });
 
   test('should show error when form is submitted without required fields', async ({ page }) => {
-    await page.goto('http://localhost:3000/cost-analytics');
+    await page.goto('/cost-analytics');
 
     // Click the fetch button without filling the form
     await page.locator('button').filter({ hasText: 'Fetch Cost Data' }).click();
@@ -47,7 +47,7 @@ test.describe('Cost Analytics Page', () => {
   });
 
   test('should allow filling the form', async ({ page }) => {
-    await page.goto('http://localhost:3000/cost-analytics');
+    await page.goto('/cost-analytics');
 
     // Fill the form fields
     await page.locator('input[placeholder="123456789012"]').fill('123456789012');
@@ -57,23 +57,16 @@ test.describe('Cost Analytics Page', () => {
     // Select granularity
     await page.locator('select').selectOption('MONTHLY');
 
-    // Verify the values are filled
+    await expect(page.getByRole('combobox')).toHaveValue('MONTHLY');
     await expect(page.locator('input[placeholder="123456789012"]')).toHaveValue('123456789012');
     await expect(page.locator('input[type="date"]').first()).toHaveValue('2024-01-01');
     await expect(page.locator('input[type="date"]').last()).toHaveValue('2024-02-28');
   });
 
   test('should have navigation link in sidebar', async ({ page }) => {
-    await page.goto('http://localhost:3000/');
+    await page.goto('/');
 
-    // Check if Cost Analytics link exists in navigation
-    await expect(page.locator('a').filter({ hasText: 'Cost Analytics' })).toBeVisible();
-
-    // Click the link and verify navigation
-    await page.locator('a').filter({ hasText: 'Cost Analytics' }).click();
-
-    // Should navigate to cost analytics page
-    await expect(page).toHaveURL('http://localhost:3000/cost-analytics');
-    await expect(page.locator('h1').filter({ hasText: 'AWS Cost Analytics' })).toBeVisible();
+    await followSidebarLink(page, 'Cost Analytics', '/cost-analytics');
+    await expect(page.getByRole('heading', { name: 'AWS Cost Analytics' })).toBeVisible();
   });
 });

@@ -17,7 +17,7 @@ pub mod database;
 pub mod user;
 
 pub mod aws_auth;
-pub mod aws_resource;
+pub use mayyam_aws_inventory::aws_resource;
 pub mod cloud_resource;
 
 pub mod analytics;

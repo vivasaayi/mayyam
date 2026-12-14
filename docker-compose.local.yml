@@ -1,3 +1,13 @@
+# LocalStack fixtures only. Never inherit the host's AWS credentials.
+x-localstack-client: &localstack-client
+  AWS_ENDPOINT: http://localstack:4566
+  AWS_ENDPOINT_URL: http://localstack:4566
+  AWS_ACCOUNT_ID: "000000000000"
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_REGION: us-east-1
+
 services:
   postgres:
     image: postgres:14-alpine
@@ -97,12 +107,12 @@ services:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/mayyam
       MYSQL_URL: mysql://mayyam_user:mayyam_password@mysql:3306/mayyam_db
       KAFKA_BROKERS: kafka:29092
-      AWS_ENDPOINT: http://localstack:4566
-      AWS_REGION: us-east-1
+      <<: *localstack-client
     ports:
       - "8085:8085"
     volumes:
       - ./backend:/usr/src/app
+      - ${MAYYAM_TEST_CONFIG:-./backend/config.yml}:/usr/src/app/config.yml:ro
       - backend_target:/usr/src/app/target
       - cargo_registry:/usr/local/cargo/registry
       - cargo_git:/usr/local/cargo/git
@@ -120,7 +130,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
-      start_period: 120s
+      start_period: ${BACKEND_START_PERIOD:-120s}
 
   frontend:
     build:
@@ -141,6 +151,7 @@ services:
         condition: service_healthy
 
   integration-tests:
+    profiles: ["test"]
     build:
       context: ./backend
       dockerfile: Dockerfile.test
@@ -148,8 +159,7 @@ services:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/mayyam
       MYSQL_URL: mysql://mayyam_user:mayyam_password@mysql:3306/mayyam_db
       KAFKA_BROKERS: kafka:29092
-      AWS_ENDPOINT: http://localstack:4566
-      AWS_REGION: us-east-1
+      <<: *localstack-client
       API_URL: http://backend:8085
       TEST_API_BASE_URL: http://backend:8085
       # The stack stands up localstack + kafka, so exercise those suites.
@@ -161,10 +171,14 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/usr/src/app
+      - backend_target:/usr/src/app/target
+      - ./backend/test-results:/usr/src/app/target/nextest/ci/test-results
+      - cargo_registry:/usr/local/cargo/registry
+      - cargo_git:/usr/local/cargo/git
     working_dir: /usr/src/app
     # Suite is gated behind the `integration-tests` feature and lives in
     # tests/integration_tests.rs; nextest emits JUnit via [profile.ci.junit].
-    command: bash -lc "mkdir -p test-results && cargo nextest run --profile ci --features integration-tests"
+    command: bash -c "mkdir -p test-results && cargo nextest run --locked --profile ci --features integration-tests"
 
 volumes:
   postgres_data:

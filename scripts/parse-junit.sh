@@ -14,30 +14,15 @@ fi
 
 echo "Parsing junit file: $file"
 
-# Use xmllint if available for easy parsing; otherwise fallback to python xml parsing
-if command -v xmllint >/dev/null 2>&1; then
-  fails=$(xmllint --xpath 'string(//testsuite/@failures)' "$file" 2>/dev/null || echo 0)
-  errors=$(xmllint --xpath 'string(//testsuite/@errors)' "$file" 2>/dev/null || echo 0)
-  tests=$(xmllint --xpath 'string(//testsuite/@tests)' "$file" 2>/dev/null || echo 0)
-else
-  read_val=$(python - <<PY
-import sys,xml.etree.ElementTree as ET
-root=ET.parse(sys.argv[1]).getroot()
-tests=root.attrib.get('tests','0')
-fails=root.attrib.get('failures','0')
-errs=root.attrib.get('errors','0')
-print('%s %s %s' % (tests,fails,errs))
-PY
-  tests=$(echo $read_val | awk '{print $1}')
-  fails=$(echo $read_val | awk '{print $2}')
-  errors=$(echo $read_val | awk '{print $3}')
-fi
+python3 - "$file" <<'PYTHON'
+import sys
+import xml.etree.ElementTree as ET
 
-echo "JUnit: tests=$tests failures=$fails errors=$errors"
-if [ "$fails" != "0" ] || [ "$errors" != "0" ]; then
-  echo "Integration tests had failures/errors" >&2
-  exit 1
-fi
-
-echo "Integration junit tests succeeded"
-exit 0
+root = ET.parse(sys.argv[1]).getroot()
+cases = list(root.iter("testcase"))
+failures = sum(case.find("failure") is not None for case in cases)
+errors = sum(case.find("error") is not None for case in cases)
+print(f"JUnit: tests={len(cases)} failures={failures} errors={errors}")
+if not cases or failures or errors:
+    sys.exit(1)
+PYTHON

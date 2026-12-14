@@ -4,4 +4,5 @@ CREATE TABLE IF NOT EXISTS sample_seed (
   name TEXT NOT NULL
 );
 
-INSERT INTO sample_seed (name) VALUES ('seed1') ON CONFLICT DO NOTHING;
+INSERT INTO sample_seed (name)
+SELECT 'seed1' WHERE NOT EXISTS (SELECT 1 FROM sample_seed WHERE name = 'seed1');

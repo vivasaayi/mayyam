@@ -16,6 +16,7 @@ sha256() {
 
 base_hash="$({
     sha256 backend/Cargo.toml \
+        backend/crates/*/Cargo.toml \
         backend/Cargo.lock \
         backend/rust-toolchain.toml \
         Dockerfile.base

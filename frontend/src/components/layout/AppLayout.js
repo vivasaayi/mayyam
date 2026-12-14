@@ -19,6 +19,7 @@ import {
   CHeader,
   CHeaderBrand,
   CHeaderNav,
+  CHeaderToggler,
   CNavItem,
   CNavLink,
   CSidebar,
@@ -33,7 +34,7 @@ import { useAuth } from "../../hooks/useAuth";
 import { Outlet } from "react-router-dom";
 
 const AppLayout = () => {
-  const [sidebarVisible, setSidebarVisible] = React.useState(true);
+  const [sidebarVisible, setSidebarVisible] = React.useState(() => window.innerWidth >= 992);
   const { logout, user } = useAuth();
   const navigate = useNavigate();
 
@@ -45,6 +46,7 @@ const AppLayout = () => {
   return (
     <div className="d-flex" style={{ minHeight: "100vh" }}>
       <CSidebar
+        id="main-navigation"
         className="d-print-none sidebar sidebar-fixed"
         visible={sidebarVisible}
         onVisibleChange={(visible) => setSidebarVisible(visible)}
@@ -56,7 +58,11 @@ const AppLayout = () => {
             Mayyam
           </div>
         </CSidebarBrand>
-        <CSidebarNav>
+        <CSidebarNav onClick={event => {
+          if (window.innerWidth < 992 && event.target.closest("a")) {
+            setSidebarVisible(false);
+          }
+        }}>
           <CNavTitle>Features</CNavTitle>
           <CNavItem>
             <CNavLink as={Link} to="/">Dashboard</CNavLink>
@@ -140,10 +146,11 @@ const AppLayout = () => {
         <CHeader position="sticky" className="mb-4">
           <CContainer fluid className="d-flex align-items-center">
             <CHeaderBrand className="me-auto">
-              <CSidebarToggler 
-                className="ps-1"
-                onClick={() => setSidebarVisible(!sidebarVisible)}
-                style={{ marginInlineStart: '-14px' }}
+              <CHeaderToggler
+                aria-label="Toggle navigation"
+                aria-controls="main-navigation"
+                aria-expanded={sidebarVisible}
+                onClick={() => setSidebarVisible(visible => !visible)}
               />
               <span className="ms-2 fs-4">Mayyam</span>
             </CHeaderBrand>

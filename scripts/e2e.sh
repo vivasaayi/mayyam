@@ -3,7 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 worktree_hash="$(printf '%s' "$root" | shasum -a 256 | cut -c1-12)"
-base_hash="$(cd "$root" && shasum -a 256 Dockerfile.base backend/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml | shasum -a 256 | cut -c1-16)"
+base_hash="$(cd "$root" && shasum -a 256 Dockerfile.base backend/Cargo.toml backend/crates/*/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml | shasum -a 256 | cut -c1-16)"
 project="mayyam-e2e-$worktree_hash"
 export MAYYAM_E2E_BASE_IMAGE="mayyam-e2e-backend-base:$base_hash"
 backend_hash="$(cd "$root" && { printf '%s\n' "$base_hash"; shasum -a 256 backend/Dockerfile.e2e; } | shasum -a 256 | cut -c1-16)"
@@ -27,7 +27,7 @@ case "${1:-}" in
     # PostgreSQL runs init scripts only on a new volume. Apply the idempotent
     # inventory migration when reusing an existing isolated test volume too.
     "${compose[@]}" exec -T postgres psql -U postgres -d mayyam -v ON_ERROR_STOP=1 \
-      -f /docker-entrypoint-initdb.d/022_database_inventory_snapshots.sql
+      -f /docker-entrypoint-initdb.d/023_database_inventory_snapshots.sql
     backend_address="$("${compose[@]}" port backend 8085)"
     export MAYYAM_E2E_API_URL="http://$backend_address"
     if ! docker image inspect "$MAYYAM_E2E_FRONTEND_IMAGE" >/dev/null 2>&1; then

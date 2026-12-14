@@ -13,77 +13,50 @@
 // limitations under the License.
 
 
-import { test, expect } from '@playwright/test';
+import { test, expect, followSidebarLink } from '../utils/session';
 
-test.describe('Navigation', () => {
-  test('should load main dashboard', async ({ page }) => {
-    await page.goto('/');
-    await expect(page).toHaveTitle(/Mayyam/);
-  });
+test('dashboard shows the signed-in application', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle(/Mayyam/);
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Logout/ })).toBeVisible();
+});
 
-  test('should navigate between main sections', async ({ page }) => {
-    await page.goto('/');
+test('navigate between main sections', async ({ page }) => {
+  await page.goto('/');
+  for (const [name, path] of [
+    ['Kafka', '/kafka'],
+    ['Chaos Engineering', '/chaos'],
+    ['Dashboard', '/'],
+  ]) {
+    await followSidebarLink(page, name, path);
+    await expect(page.getByText('Page Not Found')).toHaveCount(0);
+  }
+});
 
-    // Test navigation to different sections
-    const navItems = [
-      { text: 'Dashboard', url: '/dashboard' },
-      { text: 'Kubernetes', url: '/kubernetes' },
-      { text: 'Cloud', url: '/cloud' },
-      { text: 'Databases', url: '/databases' },
-      { text: 'Kafka', url: '/kafka' },
-      { text: 'Chaos', url: '/chaos' }
-    ];
+test('unknown pages offer a way back to the dashboard', async ({ page }) => {
+  await page.goto('/non-existent-page');
+  await expect(page.getByRole('heading', { name: 'Page Not Found' })).toBeVisible();
+  await page.getByRole('link', { name: 'Go to Dashboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+});
 
-    for (const item of navItems) {
-      const navLink = page.locator(`a:has-text("${item.text}"), button:has-text("${item.text}")`);
+test('navigate to the Kubernetes dashboard', async ({ page }) => {
+  await page.goto('/');
+  await followSidebarLink(page, 'Kubernetes', '/kubernetes');
+  await expect(page.getByRole('heading', { name: 'Kubernetes Dashboard' })).toBeVisible();
+});
 
-      if (await navLink.isVisible()) {
-        await navLink.click();
+test('navigate to Cloud Resources and load the inventory', async ({ page }) => {
+  await page.goto('/');
+  const result = page.waitForResponse(response => new URL(response.url()).pathname === '/api/cloud/resources');
+  await followSidebarLink(page, 'Cloud Resources', '/cloud-resources');
+  expect((await result).status()).toBe(200);
+  await expect(page.locator('thead th').filter({ hasText: /^Region$/ })).toBeVisible();
+});
 
-        // Wait for navigation
-        await page.waitForLoadState('networkidle');
-
-        // Verify URL contains expected path
-        await expect(page).toHaveURL(new RegExp(item.url.replace('/', '\\/')));
-      }
-    }
-  });
-
-  test('should handle 404 pages', async ({ page }) => {
-    await page.goto('/non-existent-page');
-    await expect(page.locator('text=404, text=Not Found, text=Page not found')).toBeVisible();
-  });
-
-  test('should navigate to Kubernetes dashboard', async ({ page }) => {
-    await page.goto('/');
-
-    const k8sLink = page.locator('a:has-text("Kubernetes"), button:has-text("Kubernetes")');
-    if (await k8sLink.isVisible()) {
-      await k8sLink.click();
-      await expect(page).toHaveURL(/kubernetes/);
-      await expect(page.locator('text=Kubernetes')).toBeVisible();
-    }
-  });
-
-  test('should navigate to cloud resources', async ({ page }) => {
-    await page.goto('/');
-
-    const cloudLink = page.locator('a:has-text("Cloud"), button:has-text("Cloud")');
-    if (await cloudLink.isVisible()) {
-      await cloudLink.click();
-      await expect(page).toHaveURL(/cloud/);
-      await expect(page.locator('text=Cloud, text=AWS, text=Resources')).toBeVisible();
-    }
-  });
-
-  test('should navigate to database management', async ({ page }) => {
-    await page.goto('/');
-
-    const dbLink = page.locator('a:has-text("Databases"), button:has-text("Databases")');
-    if (await dbLink.isVisible()) {
-      await dbLink.click();
-      await expect(page).toHaveURL(/database/);
-      await expect(page.locator('text=Database, text=Connection')).toBeVisible();
-    }
-  });
+test('navigate to database management', async ({ page }) => {
+  await page.goto('/');
+  await followSidebarLink(page, 'Databases', '/databases');
+  await expect(page.getByRole('heading', { name: /Database Management Center/ })).toBeVisible();
 });

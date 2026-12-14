@@ -28,4 +28,4 @@ mod aws_config_service;
 pub mod aws_control_plane;
 pub mod aws_data_plane;
 pub mod aws_types;
-pub mod inventory;
+pub use mayyam_aws_inventory as inventory;

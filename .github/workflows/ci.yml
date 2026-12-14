@@ -4,11 +4,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
 
+# Automatic CI is temporarily paused to control GitHub Actions spend.
+# Keep manual runs available while the build pipeline is being optimized.
 on:
-  push:
-    branches: ["**"]
-  pull_request:
-    branches: ["**"]
   workflow_dispatch:
 
 concurrency:
@@ -82,24 +80,29 @@ jobs:
       - name: Set up Docker Buildx
         if: ${{ steps.should_run_integration.outputs.run == 'true' }}
         uses: docker/setup-buildx-action@v3.12.0
-      - name: Build backend base image for CI
+      - name: Build Rust tools for integration tests
         if: ${{ steps.should_run_integration.outputs.run == 'true' }}
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.base
+          # Compose builds debug and test artifacts in a shared target volume.
+          target: tools
           load: true
           tags: mayyam-backend-base:latest
-          cache-from: type=gha,scope=mayyam-backend-base
-          cache-to: type=gha,mode=max,scope=mayyam-backend-base
+          cache-from: type=gha,scope=mayyam-integration-tools
+          cache-to: type=gha,mode=max,scope=mayyam-integration-tools
       - name: Run integration tests stack
         if: ${{ steps.should_run_integration.outputs.run == 'true' }}
         env:
+          # Allow the cold Rust build to finish. A successful probe still starts tests immediately.
+          BACKEND_START_PERIOD: 45m
           AWS_REGION: us-east-1
           AWS_ACCESS_KEY_ID: test
           AWS_SECRET_ACCESS_KEY: test
         run: |
-          chmod +x ./scripts/run-integration-tests.sh
+          # The docker-container builder cannot see images loaded into the runner's engine.
+          docker buildx use default
           ./scripts/run-integration-tests.sh
       - name: Publish integration test logs
         if: ${{ always() && steps.should_run_integration.outputs.run == 'true' }}
@@ -124,7 +127,8 @@ jobs:
 
   e2e-tests:
     name: E2E (Playwright) tests
-    runs-on: ubuntu-latest
+    # Playwright 1.55 in package-lock.json ships browser dependencies for Noble.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     needs: integration-tests
@@ -142,27 +146,34 @@ jobs:
           npx playwright install --with-deps
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3.12.0
-      - name: Build backend base image for E2E
+      - name: Reuse the integration toolchain for E2E
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.base
+          target: tools
           load: true
           tags: mayyam-backend-base:latest
-          cache-from: type=gha,scope=mayyam-backend-base
-          cache-to: type=gha,mode=max,scope=mayyam-backend-base
-      - name: Start integration compose stack (frontend + backend)
+          cache-from: type=gha,scope=mayyam-integration-tools
+      - name: Start the API and wait for its dependencies
         env:
-          BACKEND_BASE_IMAGE: mayyam-backend-base:latest
+          BACKEND_START_PERIOD: 45m
         run: |
-          docker compose --profile dev --profile test up -d backend-uat frontend-uat
+          docker buildx use default
+          export MAYYAM_TEST_CONFIG="${RUNNER_TEMP}/compose.yml"
+          bash scripts/compose-config.sh > "$MAYYAM_TEST_CONFIG"
+          docker compose -f docker-compose.local.yml up -d --build --wait --wait-timeout 3000 backend
+          # The container reaches the Playwright worker's Kubernetes fixture on this bridge.
+          backend=$(docker compose -f docker-compose.local.yml ps -q backend)
+          gateway=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$backend")
+          echo "KUBE_FIXTURE_HOST=$gateway" >> "$GITHUB_ENV"
       - name: Run Playwright tests
         env:
-          API_URL: http://localhost:8080
+          # Playwright starts the React dev server on port 3000.
+          API_URL: http://localhost:8085
         run: |
-          mkdir -p frontend/playwright-report
           cd frontend
-          CI=true npm run test:e2e -- --reporter=list
+          CI=true npm run test:e2e
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4

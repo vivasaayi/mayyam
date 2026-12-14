@@ -13,96 +13,66 @@
 // limitations under the License.
 
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../utils/kubernetes';
 
-test.describe('Kubernetes Dashboard', () => {
-  test.beforeEach(async ({ page }) => {
-    // Assuming user is logged in, navigate to Kubernetes dashboard
-    await page.goto('/kubernetes-dashboard');
-  });
+test.beforeEach(async ({ page, clusters }) => {
+  await page.goto('/kubernetes');
+  await page.getByLabel('Cluster:', { exact: true }).selectOption(clusters[0]);
+});
 
-  test('should load Kubernetes dashboard page', async ({ page }) => {
-    await expect(page.locator('text=Kubernetes Dashboard')).toBeVisible();
-  });
+test('load the Kubernetes dashboard', async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'Kubernetes Dashboard' })).toBeVisible();
+});
 
-  test('should display cluster selector', async ({ page }) => {
-    // Check for cluster selection dropdown or selector
-    await expect(page.locator('select[name*="cluster"], .cluster-selector, [data-testid*="cluster"]')).toBeVisible();
-  });
+test('select a registered cluster', async ({ page, clusters }) => {
+  const selector = page.getByLabel('Cluster:', { exact: true });
+  await expect(selector).toHaveValue(clusters[0]);
+  await expect(selector.locator('option:checked')).toHaveText(/^e2e-east-/);
+});
 
-  test('should display namespace selector', async ({ page }) => {
-    // Check for namespace selection
-    await expect(page.locator('select[name*="namespace"], .namespace-selector, [data-testid*="namespace"]')).toBeVisible();
-  });
+test('list namespaces reported by the cluster', async ({ page }) => {
+  await expect(page.getByLabel('Namespace:').locator('option')).toHaveText([
+    'All Namespaces', 'orders', 'billing',
+  ]);
+});
 
-  test('should show resource tabs', async ({ page }) => {
-    // Check for resource type tabs (Deployments, Pods, Services, etc.)
-    const tabs = page.locator('.nav-tabs .nav-link, .tab-button, [role="tab"]');
-    await expect(tabs.first()).toBeVisible();
+test('show resource tabs', async ({ page }) => {
+  for (const name of ['Deployments', 'Pods', 'Services', 'Nodes', 'Namespaces']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+});
 
-    // Should have multiple resource types
-    await expect(tabs).toHaveCount(await tabs.count() > 1 ? await tabs.count() : 1);
-  });
+test('display deployment names, namespaces and replicas', async ({ page }) => {
+  const table = page.getByRole('table');
+  await expect(table.locator('th').filter({ hasText: /^Replicas$/ })).toBeVisible();
+  const row = table.getByRole('row').filter({ hasText: 'east-orders' });
+  await expect(row.getByText('orders', { exact: true })).toBeVisible();
+  await expect(row.locator('td').nth(2)).toHaveText('1');
+  await expect(table.getByText('east-billing', { exact: true })).toBeVisible();
+});
 
-  test('should display deployments table', async ({ page }) => {
-    // Click on Deployments tab if it exists
-    const deploymentsTab = page.locator('text=Deployments, [data-testid*="deployment"]');
-    if (await deploymentsTab.isVisible()) {
-      await deploymentsTab.click();
-    }
+test('show pods in the selected namespace', async ({ page }) => {
+  await page.getByLabel('Namespace:').selectOption('orders');
+  await page.getByRole('button', { name: 'Pods', exact: true }).click();
+  await expect(page.getByText('east-orders-pod', { exact: true })).toBeVisible();
+  await expect(page.getByText('east-billing-pod', { exact: true })).toHaveCount(0);
+});
 
-    // Check for deployments data table
-    await expect(page.locator('table, .ag-grid, .data-grid')).toBeVisible();
-  });
+test('switch clusters and replace the visible workloads', async ({ page, clusters }) => {
+  await expect(page.getByText('east-orders', { exact: true })).toBeVisible();
+  await page.getByLabel('Cluster:', { exact: true }).selectOption(clusters[1]);
+  await expect(page.getByText('west-orders', { exact: true })).toBeVisible();
+  await expect(page.getByText('east-orders', { exact: true })).toHaveCount(0);
+});
 
-  test('should display pods information', async ({ page }) => {
-    // Click on Pods tab if it exists
-    const podsTab = page.locator('text=Pods, [data-testid*="pod"]');
-    if (await podsTab.isVisible()) {
-      await podsTab.click();
-    }
-
-    // Check for pods data table or cards
-    await expect(page.locator('table, .ag-grid, .data-grid, .pod-card')).toBeVisible();
-  });
-
-  test('should handle cluster switching', async ({ page }) => {
-    const clusterSelector = page.locator('select[name*="cluster"], .cluster-selector');
-
-    if (await clusterSelector.isVisible()) {
-      // Get current value
-      const currentValue = await clusterSelector.inputValue();
-
-      // Try to select a different cluster if available
-      const options = clusterSelector.locator('option');
-      const optionCount = await options.count();
-
-      if (optionCount > 1) {
-        // Select second option
-        await clusterSelector.selectOption({ index: 1 });
-
-        // Page should reload or update
-        await page.waitForLoadState('networkidle');
-
-        // Verify cluster changed
-        const newValue = await clusterSelector.inputValue();
-        expect(newValue).not.toBe(currentValue);
-      }
-    }
-  });
-
-  test('should filter resources by namespace', async ({ page }) => {
-    const namespaceSelector = page.locator('select[name*="namespace"], .namespace-selector');
-
-    if (await namespaceSelector.isVisible()) {
-      // Select a specific namespace
-      await namespaceSelector.selectOption({ index: 1 });
-
-      // Wait for filtering to apply
-      await page.waitForLoadState('networkidle');
-
-      // Verify filtering is applied (this might need adjustment based on your UI)
-      await expect(page.locator('table, .ag-grid')).toBeVisible();
-    }
-  });
+test('filter deployments by namespace and restore all', async ({ page }) => {
+  const selector = page.getByLabel('Namespace:');
+  const orders = page.getByText('east-orders', { exact: true });
+  const billing = page.getByText('east-billing', { exact: true });
+  await expect(billing).toBeVisible();
+  await selector.selectOption('orders');
+  await expect(billing).toHaveCount(0);
+  await expect(orders).toBeVisible();
+  await selector.selectOption('');
+  await expect(billing).toBeVisible();
 });

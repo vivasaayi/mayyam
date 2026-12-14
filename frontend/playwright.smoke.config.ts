@@ -4,7 +4,7 @@ const baseURL = process.env.MAYYAM_E2E_URL;
 if (!baseURL) throw new Error('MAYYAM_E2E_URL must point to the isolated test frontend');
 
 export default defineConfig({
-  testDir: './tests/smoke',
+  testDir: './isolated-smoke',
   workers: 1,
   retries: 0,
   reporter: 'list',

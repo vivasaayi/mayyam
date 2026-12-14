@@ -4,7 +4,7 @@ set -euo pipefail
 echo "Bootstrapping Localstack (S3/Kinesis/Dynamo/STS) for integration tests"
 
 # Wait until localstack is ready
-host=localstack
+host=127.0.0.1
 port=4566
 tries=0
 while ! nc -z "$host" "$port"; do

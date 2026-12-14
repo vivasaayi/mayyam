@@ -84,7 +84,9 @@ token.*
 .stylelintcache
 .cache/
 frontend/test-results
+/backend/test-results/
 frontend/playwright-report
+/.playwright-mcp/page-*.yml
 
 /backend/backups
 
