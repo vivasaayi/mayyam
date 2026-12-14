@@ -136,7 +136,11 @@ impl DeploymentsService {
         namespace: &str,
     ) -> Result<Vec<DeploymentInfo>, AppError> {
         let client = Self::get_kube_client(cluster_config).await?;
-        let api: Api<Deployment> = Api::namespaced(client, namespace);
+        let api: Api<Deployment> = if namespace.is_empty() {
+            Api::all(client)
+        } else {
+            Api::namespaced(client, namespace)
+        };
         let lp = ListParams::default();
         let deployment_list = api.list(&lp).await.map_err(|e| {
             AppError::ExternalService(format!(
@@ -192,7 +196,7 @@ impl DeploymentsService {
 
             infos.push(DeploymentInfo {
                 name,
-                namespace: namespace.to_string(),
+                namespace: d.namespace().unwrap_or_else(|| namespace.to_owned()),
                 replicas,
                 available_replicas,
                 updated_replicas,

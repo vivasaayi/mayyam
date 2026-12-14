@@ -17,6 +17,26 @@ use base64::{engine::general_purpose, Engine as _};
 use reqwest::Client;
 use serde_json::json;
 
+#[tokio::test]
+async fn cloud_resources_returns_inventory_page() {
+    let harness = TestHarness::new().await;
+    let response = harness
+        .client()
+        .get(harness.build_url("/api/cloud/resources?provider=aws&page=0&page_size=10"))
+        .bearer_auth(harness.auth_token())
+        .send()
+        .await
+        .expect("cloud resource request");
+    assert_eq!(response.status().as_u16(), 200);
+    let page: serde_json::Value = response.json().await.expect("inventory page");
+    assert_eq!(page["page"], 0);
+    assert_eq!(page["page_size"], 10);
+    let rows = page["resources"].as_array().expect("resource rows");
+    assert!(rows.len() <= 10);
+    assert!(rows.iter().all(|row| row["provider"] == "aws"));
+    assert!(page["total"].as_u64().unwrap() >= rows.len() as u64);
+}
+
 /// Integration tests for AWS Account API endpoints
 /// These tests assume the server is already running on localhost:8080
 #[cfg(test)]
