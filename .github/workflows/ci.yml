@@ -163,12 +163,14 @@ jobs:
           export MAYYAM_TEST_CONFIG="${RUNNER_TEMP}/compose.yml"
           bash scripts/compose-config.sh > "$MAYYAM_TEST_CONFIG"
           docker compose -f docker-compose.local.yml up -d --build --wait --wait-timeout 3000 backend
+          # The container reaches the Playwright worker's Kubernetes fixture on this bridge.
+          backend=$(docker compose -f docker-compose.local.yml ps -q backend)
+          gateway=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$backend")
+          echo "KUBE_FIXTURE_HOST=$gateway" >> "$GITHUB_ENV"
       - name: Run Playwright tests
         env:
           # Playwright starts the React dev server on port 3000.
           API_URL: http://localhost:8085
-          REACT_APP_API_URL: http://localhost:8085
-          API_PROXY_TARGET: http://localhost:8085
         run: |
           cd frontend
           CI=true npm run test:e2e

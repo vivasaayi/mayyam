@@ -14,34 +14,32 @@
 
 
 import { test, expect } from '@playwright/test';
+import { credentials } from '../utils/session';
 
-test.describe('Authentication', () => {
-  test('should load login page', async ({ page }) => {
-    await page.goto('/login');
-    await expect(page).toHaveTitle(/Mayyam/);
-    await expect(page.locator('text=Login')).toBeVisible();
-  });
+test('protected pages require sign-in', async ({ page }) => {
+  await page.goto('/cost-analytics');
+  await expect(page).toHaveURL('/login');
+  await expect(page).toHaveTitle(/Mayyam/);
+});
 
-  test('should show login form elements', async ({ page }) => {
-    await page.goto('/login');
+test('login requires both fields', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page.locator('input[autocomplete=username]')).toBeFocused();
+  await page.locator('input[autocomplete=username]').fill(credentials.username);
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page.locator('input[type=password]')).toBeFocused();
+});
 
-    // Check for login form elements
-    await expect(page.locator('input[type="text"], input[type="email"]')).toBeVisible();
-    await expect(page.locator('input[type="password"]')).toBeVisible();
-    await expect(page.locator('button:has-text("Login"), button:has-text("Sign In")')).toBeVisible();
-  });
-
-  test('should navigate to dashboard after login', async ({ page }) => {
-    await page.goto('/login');
-
-    // Mock successful login - you'll need to adjust based on your actual login implementation
-    await page.fill('input[type="text"], input[type="email"]', 'test@example.com');
-    await page.fill('input[type="password"]', 'password123');
-
-    // Click login button
-    await page.click('button:has-text("Login"), button:has-text("Sign In")');
-
-    // Should redirect to dashboard or show success
-    await expect(page).toHaveURL(/\/dashboard|\/$/);
-  });
+test('sign-in opens the dashboard and logout protects it again', async ({ page }) => {
+  await page.goto('/login');
+  await page.locator('input[autocomplete=username]').fill(credentials.username);
+  await page.locator('input[type=password]').fill(credentials.password);
+  await page.getByRole('button', { name: 'Login' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(page).toHaveURL('/');
+  await page.getByRole('link', { name: /Logout/ }).click();
+  await expect(page).toHaveURL('/login');
+  await page.goto('/');
+  await expect(page).toHaveURL('/login');
 });

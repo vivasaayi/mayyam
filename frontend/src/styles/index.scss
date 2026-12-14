@@ -93,18 +93,21 @@ $danger: #e55353;
   padding-right: 1rem;
 }
 
+.database-connections {
+  width: 350px;
+  border-right: 1px solid #dee2e6;
+  background-color: #f8f9fa;
+}
+
 // Responsive adjustments
 @media (max-width: 991.98px) {
   .wrapper {
     margin-left: 0 !important;
   }
-  
-  .sidebar {
-    transform: translateX(-100%);
-    
-    &.sidebar-show {
-      transform: translateX(0);
-    }
+  .database-connections {
+    width: 100%;
+    height: 35vh;
+    min-height: 200px;
   }
 }
 
