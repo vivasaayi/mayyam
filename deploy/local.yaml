@@ -1,0 +1,31 @@
+services:
+  app:
+    extends:
+      file: app.yaml
+      service: app
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: postgres@sha256:ece55f7868da684e400f82f1030a050718adbdd65c23aa500c486f6e2950dc0f
+    user: "999:999"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp", "/var/run/postgresql:uid=999,gid=999,mode=0770"]
+    mem_limit: 768m
+    pids_limit: 128
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/root-password
+      POSTGRES_INITDB_ARGS: --data-checksums --auth-host=scram-sha-256
+    volumes:
+      - database:/var/lib/postgresql
+      - ${MAYYAM_STATE:?}/root-password:/run/secrets/root-password:ro
+      - ${MAYYAM_STATE:?}/app/db-password:/run/secrets/db-password:ro
+      - ${MAYYAM_STATE:?}/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mayyam", "-d", "mayyam"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

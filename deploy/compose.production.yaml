@@ -1,0 +1,9 @@
+services:
+  app:
+    extends: {file: deploy/app.yaml, service: app}
+    environment:
+      DB_HOST: postgres
+networks:
+  database:
+    external: true
+    name: vps-postgres-production-private

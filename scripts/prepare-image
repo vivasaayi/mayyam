@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+# Build only from product inputs. No operator home, environment state or socket is mounted.
+mkdir -p deploy/out backend/target
+builder=${MAYYAM_RUST_BUILDER:-}
+if [[ -z "$builder" ]]; then
+  builder="mayyam-tools:$(shasum -a 256 Dockerfile.base | cut -c1-16)"
+  docker build --target tools -f Dockerfile.base -t "$builder" .
+fi
+project=$(bash scripts/env worktree plan | python3 -c 'import json,sys;print(json.load(sys.stdin)["project"])')
+docker run --rm -v "$PWD/backend:/usr/src/app:ro" \
+  -v "${project}_compiler:/usr/src/app/target" \
+  -v "${project}_registry:/usr/local/cargo/registry" \
+  -v "$PWD/deploy/out:/out" -w /usr/src/app -e CARGO_BUILD_JOBS=1 \
+  "$builder" bash -ec '
+    export RUSTUP_TOOLCHAIN="$(cd / && rustup show active-toolchain | cut -d" " -f1)"
+    if command -v ld.lld >/dev/null; then
+      cargo rustc --release --locked --bin mayyam -- -C link-arg=-fuse-ld=lld
+    else
+      cargo build --release --locked --bin mayyam
+    fi
+    strip -o /out/mayyam target/release/mayyam'
+(
+  cd frontend
+  export REACT_APP_API_URL="" GENERATE_SOURCEMAP=false
+  npm ci --ignore-scripts --legacy-peer-deps --no-fund --no-audit
+  npm run build
+)

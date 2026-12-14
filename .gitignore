@@ -96,3 +96,6 @@ frontend/playwright-report
 !/docs/product-roadmap/major-feature-backlog.md
 *.sqlite-shm
 *.sqlite-wal
+/deploy/out/
+
+/token.txt

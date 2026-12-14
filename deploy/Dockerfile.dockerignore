@@ -1,0 +1,5 @@
+**
+!deploy/start
+!deploy/nginx.conf
+!deploy/out/mayyam
+!frontend/build/**

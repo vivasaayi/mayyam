@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export CONFIG_FILE=/run/private/config.yml
+export RUST_LOG=warn
+export PGHOST="${DB_HOST:-db}" PGUSER=mayyam PGDATABASE=mayyam
+PGPASSWORD=$(cat /run/private/db-password)
+ENCRYPTION_KEY=$(cat /run/private/encryption-key)
+[[ "$PGPASSWORD" =~ ^[a-f0-9]{48}$ && "$ENCRYPTION_KEY" =~ ^[a-f0-9]{32}$ ]]
+export PGPASSWORD ENCRYPTION_KEY
+export DATABASE_URL="postgres://mayyam:$PGPASSWORD@$PGHOST:5432/mayyam"
+/opt/mayyam/mayyam server --host 127.0.0.1 --port 8085 &
+api=$!
+trap 'kill "$api" ${web:-} 2>/dev/null || true' EXIT
+trap 'exit 0' TERM INT
+for i in {1..60}; do
+  kill -0 "$api"
+  if curl -fsS http://127.0.0.1:8085/health >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+curl -fsS http://127.0.0.1:8085/health >/dev/null
+# The initial migration creates a known password. Never publish it, even briefly.
+psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+CREATE TABLE IF NOT EXISTS mayyam_bootstrap (id integer PRIMARY KEY);
+CREATE TEMP TABLE initial_password (hash text CHECK (length(hash)=60));
+\copy initial_password FROM '/run/private/admin-hash'
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreatedb OR rolcreaterole)) THEN
+    RAISE EXCEPTION 'Refusing privileged database role';
+  END IF;
+  IF NOT EXISTS (SELECT FROM mayyam_bootstrap WHERE id=1) THEN
+    UPDATE users SET password_hash=(SELECT hash FROM initial_password)
+      WHERE username='admin' AND id='00000000-0000-0000-0000-000000000001'
+      AND sha256(convert_to(password_hash,'UTF8'))=decode('b37f95fd95d59a24a8abe9b052e9e3ac9a6cf226dcba90039660b7a2fecdd6d1','hex');
+    IF NOT FOUND THEN RAISE EXCEPTION 'Existing administrator requires explicit adoption'; END IF;
+    INSERT INTO mayyam_bootstrap VALUES (1);
+  END IF;
+END $$;
+COMMIT;
+SQL
+unset PGPASSWORD DATABASE_URL ENCRYPTION_KEY
+nginx -g 'daemon off;' &
+web=$!
+wait -n "$api" "$web"

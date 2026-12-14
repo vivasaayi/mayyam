@@ -1,0 +1,23 @@
+services:
+  app:
+    image: ${APP_IMAGE:?Supply a verified Mayyam image}
+    user: "10001:10001"
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1536m
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m"]
+    ports:
+      - "127.0.0.1:${PUBLISHED_PORT:?}:8080"
+    volumes:
+      - ${MAYYAM_STATE:?}/app:/run/private:ro
+    networks: [default, database]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+      start_period: 20s

@@ -32,14 +32,8 @@ const userPayload = {
   exp: expSec,
 };
 
-// Prefer JWT_SECRET env var; fallback matches backend/config.yml dev default
-const secretKey = process.env.JWT_SECRET || "change_this_to_a_secure_secret_in_production_environment";
-
-// Generate token (HS256 by default)
+const secretKey = process.env.JWT_SECRET;
+if (!secretKey) throw new Error('Set the isolated development JWT_SECRET first');
 const token = jwt.sign(userPayload, secretKey, { algorithm: 'HS256' });
-
-// Save token to file
-fs.writeFileSync('token.txt', token);
-
-console.log("JWT Token generated and saved to token.txt");
-console.log("Token:", token);
+fs.writeFileSync('token.txt', token, { mode: 0o600, flag: 'wx' });
+console.log('JWT saved to token.txt');

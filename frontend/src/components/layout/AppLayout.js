@@ -22,7 +22,6 @@ import {
   CHeaderToggler,
   CNavItem,
   CNavLink,
-  CSidebar,
   CSidebarBrand,
   CSidebarNav,
   CNavTitle,
@@ -34,7 +33,25 @@ import { useAuth } from "../../hooks/useAuth";
 import { Outlet } from "react-router-dom";
 
 const AppLayout = () => {
-  const [sidebarVisible, setSidebarVisible] = React.useState(() => window.innerWidth >= 992);
+  const [mobile, setMobile] = React.useState(() => window.innerWidth < 992);
+  const [sidebarVisible, setSidebarVisible] = React.useState(() => !mobile);
+  React.useEffect(() => {
+    const media = window.matchMedia("(max-width: 991.98px)");
+    const resize = event => {
+      setMobile(event.matches);
+      setSidebarVisible(!event.matches);
+    };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  React.useEffect(() => {
+    if (!mobile || !sidebarVisible) return;
+    const close = event => {
+      if (event.key === "Escape") setSidebarVisible(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [mobile, sidebarVisible]);
   const { logout, user } = useAuth();
   const navigate = useNavigate();
 
@@ -45,13 +62,11 @@ const AppLayout = () => {
 
   return (
     <div className="d-flex" style={{ minHeight: "100vh" }}>
-      <CSidebar
+      <nav
         id="main-navigation"
-        className="d-print-none sidebar sidebar-fixed"
-        visible={sidebarVisible}
-        onVisibleChange={(visible) => setSidebarVisible(visible)}
-        position="fixed"
-        colorScheme="dark"
+        className={`d-print-none sidebar sidebar-fixed sidebar-dark ${sidebarVisible ? "show" : "hide"}`}
+        aria-hidden={!sidebarVisible}
+        inert={!sidebarVisible}
       >
         <CSidebarBrand className="d-md-down-none">
           <div className="text-decoration-none text-white fw-bold">
@@ -132,17 +147,23 @@ const AppLayout = () => {
           <CNavItem>
             <CNavLink as={Link} to="/query-templates">Query Templates</CNavLink>
           </CNavItem>
-          <CNavItem>
-            <CNavLink as={Link} to="/debug">Debug</CNavLink>
-          </CNavItem>
+          {process.env.NODE_ENV === "development" && (
+            <CNavItem>
+              <CNavLink as={Link} to="/debug">Debug</CNavLink>
+            </CNavItem>
+          )}
         </CSidebarNav>
         <CSidebarToggler 
           className="d-none d-lg-flex"
           onClick={() => setSidebarVisible(!sidebarVisible)} 
         />
-      </CSidebar>
+      </nav>
+      {mobile && sidebarVisible && (
+        <button type="button" aria-label="Close navigation" className="sidebar-backdrop show border-0"
+          onClick={() => setSidebarVisible(false)} />
+      )}
 
-      <div className="wrapper d-flex flex-column min-vh-100" style={{ marginLeft: sidebarVisible ? '256px' : '0', width: '100%', transition: 'margin-left 0.15s' }}>
+      <div className="wrapper d-flex flex-column min-vh-100" style={{ marginLeft: !mobile && sidebarVisible ? '256px' : '0', width: '100%', transition: 'margin-left 0.15s' }}>
         <CHeader position="sticky" className="mb-4">
           <CContainer fluid className="d-flex align-items-center">
             <CHeaderBrand className="me-auto">

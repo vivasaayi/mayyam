@@ -89,7 +89,7 @@ const App = () => {
             <Route path="kubernetes/*" element={<Kubernetes />} />
             <Route path="chaos/*" element={<Chaos />} />
             <Route path="profile" element={<Profile />} />
-            <Route path="debug" element={<Debug />} />
+            {process.env.NODE_ENV === "development" && <Route path="debug" element={<Debug />} />}
             <Route path="csv-comparer" element={<CsvComparer />} />
             <Route path="kubernetes" element={<KubernetesDashboardPage />} /> {/* New route */}
             <Route path="kubernetes/clusters/:clusterId/namespaces/:namespace/pods/:podName" element={<PodDetailsPage />} /> {/* Route for Pod Details */}

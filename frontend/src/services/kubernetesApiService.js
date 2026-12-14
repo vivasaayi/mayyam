@@ -14,10 +14,11 @@
 
 
 // This service will handle all API calls to your backend for Kubernetes data.
+import apiOrigin from '../services/apiOrigin';
 import { fetchWithAuth } from './api'; // Import fetchWithAuth
 
 // Base URL for the backend API
-const API_BASE_URL = `${process.env.REACT_APP_API_URL || "http://localhost:8010"}/api/kubernetes`;
+const API_BASE_URL = `${apiOrigin}/api/kubernetes`;
 
 // Helper function to handle fetch responses
 const handleResponse = async (response) => {

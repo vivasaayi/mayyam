@@ -36,3 +36,9 @@ backend/backups
 test_data_file*.csv
 
 .mayyam-tailnet/
+
+token.txt
+**/.env*
+**/*.pem
+**/*.key
+deploy/out/

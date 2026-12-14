@@ -52,7 +52,7 @@
     "chart.js": "^4.4.9",
     "classnames": "^2.5.1",
     "http-proxy-middleware": "^2.0.6",
-  "js-yaml": "^4.1.0",
+    "js-yaml": "^4.1.0",
     "jwt-decode": "^4.0.0",
     "papaparse": "^5.5.3",
     "react": "^19.1.0",
@@ -67,5 +67,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0"
+  },
+  "overrides": {
+    "websocket-driver": "0.8.3"
   }
 }

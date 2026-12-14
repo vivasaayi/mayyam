@@ -1,0 +1,16 @@
+services:
+  db:
+    restart: "no"
+    extends: {file: deploy/local.yaml, service: db}
+  app:
+    restart: "no"
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      args:
+        REVISION: ${MAYYAM_REVISION:-worktree}
+    extends: {file: deploy/local.yaml, service: app}
+networks:
+  database: {internal: true}
+volumes:
+  database: {}

@@ -1,0 +1,15 @@
+{
+  "id": "mayyam",
+  "default_branch": "main",
+  "app_service": "app",
+  "database_service": "db",
+  "app_port": 8080,
+  "health_path": "/health",
+  "worktree_bind": "127.0.0.1",
+  "integration_bind": "127.0.0.1",
+  "integration_port": 20180,
+  "staging_bind": "127.0.0.1",
+  "staging_port": 20180,
+  "production_bind": "127.0.0.1",
+  "production_port": 30180
+}

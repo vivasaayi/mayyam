@@ -1,0 +1,9 @@
+services:
+  db:
+    extends: {file: deploy/local.yaml, service: db}
+  app:
+    extends: {file: deploy/local.yaml, service: app}
+networks:
+  database: {internal: true}
+volumes:
+  database: {}

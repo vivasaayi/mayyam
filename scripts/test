@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case ${1:-} in
+  unit)
+    python3 scripts/tests/environments.py
+    bash scripts/tests/e2e-isolation.sh
+    bash scripts/tests/tailnet-config.sh
+    bash scripts/validate-build-optimization.sh
+    (cd frontend && CI=true npm test -- --watchAll=false)
+    ;;
+  integration|acceptance)
+    python3 scripts/tests/acceptance.py "${2:-worktree}"
+    ;;
+  ui)
+    # Only the disposable worktree account is made available to Playwright.
+    project=$(bash scripts/env worktree plan | python3 -c 'import sys,json;print(json.load(sys.stdin)["project"])')
+    state=${WORK_ENV_STATE_ROOT:-$HOME/.local/share/work-environments}/$project
+    version=$(cd frontend && node -p 'require("playwright/package.json").version')
+    docker run --rm --network "${project}_default" --shm-size=768m \
+      -v "$PWD/frontend:/app:ro" -w /app -v "$state/admin-password:/run/test-password:ro" \
+      "mcr.microsoft.com/playwright:v$version-noble" bash -ec '
+        export API_URL=http://$(getent ahostsv4 app | head -1 | cut -d" " -f1):8080
+        export KUBE_FIXTURE_HOST=$(hostname -i | cut -d" " -f1)
+        export E2E_PASSWORD=$(cat /run/test-password)
+        node node_modules/playwright/cli.js test --config playwright.container.config.ts'
+    ;;
+  security)
+    result=0
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    git ls-files --cached --others --exclude-standard -z | python3 -c '
+import os, sys
+for path in sys.stdin.buffer.read().split(b"\0"):
+    if path and os.path.lexists(path):
+        sys.stdout.buffer.write(path + b"\0")
+' | tar -cf - --null -T - | tar -xf - -C "$tmp"
+    docker run --rm --network none -v "$tmp:/src:ro" \
+      zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
+      dir /src --redact --no-banner || result=1
+    (cd frontend && npm audit --audit-level=high) || result=1
+    (cd backend && cargo-audit audit --file Cargo.lock) || result=1
+    exit "$result"
+    ;;
+  *) echo 'Usage: scripts/test unit|integration|ui|security|acceptance [integration]' >&2; exit 2 ;;
+esac

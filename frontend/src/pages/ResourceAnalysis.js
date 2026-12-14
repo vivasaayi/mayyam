@@ -13,6 +13,7 @@
 // limitations under the License.
 
 
+import apiOrigin from '../services/apiOrigin';
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, Spinner, Row, Col, Card, CardBody, Button } from "reactstrap";
@@ -64,7 +65,7 @@ const ResourceAnalysis = () => {
     try {
       console.log(`Fetching workflows for resource type: ${resourceType}`);
       setWorkflowsLoading(true);
-      const backendUrl = process.env.REACT_APP_API_URL || "http://localhost:8080";
+      const backendUrl = apiOrigin;
       console.log(`Using backend URL: ${backendUrl}`);
       const normalizedResourceType = resourceType.trim();
       console.log(`Normalized resource type: ${normalizedResourceType}`);

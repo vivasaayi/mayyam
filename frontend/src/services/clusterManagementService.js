@@ -13,9 +13,10 @@
 // limitations under the License.
 
 
+import apiOrigin from '../services/apiOrigin';
 import { fetchWithAuth } from './api'; // Assuming api.js exports fetchWithAuth
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:8080";
+const API_BASE_URL = apiOrigin;
 
 // Helper function to handle responses (similar to kubernetesApiService)
 const handleResponse = async (response) => {

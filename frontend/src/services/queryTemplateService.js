@@ -13,11 +13,12 @@
 // limitations under the License.
 
 
+import apiOrigin from '../services/apiOrigin';
 import axios from 'axios';
 
 // Set up the base URL for all API calls
 const api = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || "http://localhost:8080",
+  baseURL: apiOrigin,
 });
 
 // Add request interceptor to include auth token in all requests
