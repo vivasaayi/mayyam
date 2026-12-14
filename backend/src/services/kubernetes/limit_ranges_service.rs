@@ -91,7 +91,7 @@ fn convert_kube_limit_range_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -245,7 +245,7 @@ mod tests {
                 namespace: Some("apps".to_string()),
                 labels: Some(map(&[("team", "platform")])),
                 annotations: Some(map(&[("cost-center", "cc-42")])),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             spec: Some(LimitRangeSpec {

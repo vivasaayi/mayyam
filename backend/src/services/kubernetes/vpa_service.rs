@@ -182,7 +182,7 @@ fn convert_dynamic_vpa_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -353,7 +353,7 @@ mod tests {
             }));
         vpa.metadata.labels = Some(map(&[("team", "payments")]));
         vpa.metadata.annotations = Some(map(&[("cost-center", "cc-12")]));
-        vpa.metadata.creation_timestamp = Some(Time(created_at));
+        vpa.metadata.creation_timestamp = Some(Time(crate::services::kubernetes::fixture_time(created_at)));
 
         let item =
             convert_dynamic_vpa_to_inventory(vpa, "cluster-a", &resource, "fallback", collected_at);

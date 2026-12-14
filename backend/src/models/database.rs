@@ -28,6 +28,7 @@ pub struct Model {
     pub host: String,
     pub port: i32,
     pub username: Option<String>,
+    #[serde(skip_serializing)]
     pub password_encrypted: Option<String>,
     pub database_name: Option<String>,
     pub ssl_mode: Option<String>,

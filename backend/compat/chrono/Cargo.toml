@@ -1,0 +1,19 @@
+# Keep a single DateTime type for SQLx, SeaORM, Arrow and application code.
+[package]
+name = "chrono"
+version = "0.4.48"
+edition = "2021"
+publish = false
+
+[dependencies]
+sad-chrono = { version = "=0.5.2", default-features = false }
+
+[features]
+default = ["clock", "std", "oldtime", "wasmbind"]
+alloc = ["sad-chrono/alloc"]
+clock = ["sad-chrono/clock"]
+now = ["sad-chrono/now"]
+oldtime = ["sad-chrono/oldtime"]
+serde = ["sad-chrono/serde"]
+std = ["sad-chrono/std"]
+wasmbind = ["sad-chrono/wasmbind"]

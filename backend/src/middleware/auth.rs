@@ -100,11 +100,19 @@ where
         let path = req.path().to_string();
         let method = req.method().clone();
 
+        if session::managed() && session::secure() && !super::identity::allowed(&req) {
+            return Box::pin(async {
+                Err(actix_web::error::ErrorForbidden(
+                    "Operator authorization required",
+                ))
+            });
+        }
+
         if session::managed() && !matches!(path.as_str(), "/health" | "/api/auth/login") {
             let service = self.service.clone();
             return Box::pin(async move {
                 let denied = || AppError::Auth("Session required".into());
-                let token = req.cookie(session::name()).ok_or_else(denied)?;
+                let token = req.cookie_0_18(session::name()).ok_or_else(denied)?;
                 let id = session::lookup(token.value()).ok_or_else(denied)?;
                 let repo = req
                     .app_data::<actix_web::web::Data<Arc<UserRepository>>>()

@@ -40,7 +40,7 @@ fn convert_kube_service_account_to_inventory(
         .map(|secrets| {
             secrets
                 .iter()
-                .filter_map(|secret| secret.name.clone())
+                .map(|secret| secret.name.clone())
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -86,7 +86,7 @@ fn convert_kube_service_account_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }

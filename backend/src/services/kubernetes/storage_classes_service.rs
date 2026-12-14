@@ -52,7 +52,7 @@ fn convert_kube_storage_class_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -154,7 +154,7 @@ mod tests {
                 name: Some("fast-encrypted".to_string()),
                 labels: Some(map(&[("team", "storage")])),
                 annotations: Some(map(&[("cost-center", "cc-42")])),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             allow_volume_expansion: Some(true),

@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use clap::Subcommand;
-use sea_orm_migration::prelude::*;
 use std::error::Error;
 use tracing::{error, info};
 

@@ -128,7 +128,7 @@ fn convert_kube_network_policy_to_inventory(
     policy_types.sort();
 
     let pod_selector = spec
-        .map(|spec| convert_label_selector(&spec.pod_selector))
+        .and_then(|spec| spec.pod_selector.as_ref()).map(convert_label_selector)
         .unwrap_or_else(|| NetworkPolicySelectorInventoryItem {
             match_labels: Default::default(),
             match_expression_count: 0,
@@ -176,7 +176,7 @@ fn convert_kube_network_policy_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -332,11 +332,11 @@ mod tests {
                 namespace: Some("apps".to_string()),
                 labels: Some(map(&[("team", "payments")])),
                 annotations: Some(map(&[("cost-center", "cc-73")])),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             spec: Some(NetworkPolicySpec {
-                pod_selector: selector(&[("app", "checkout")]),
+                pod_selector: Some(selector(&[("app", "checkout")])),
                 policy_types: Some(vec!["Egress".to_string(), "Ingress".to_string()]),
                 ingress: Some(vec![NetworkPolicyIngressRule {
                     from: Some(vec![NetworkPolicyPeer {
@@ -361,7 +361,6 @@ mod tests {
                     ports: None,
                 }]),
             }),
-            status: None,
         };
 
         let item = convert_kube_network_policy_to_inventory(
@@ -413,7 +412,6 @@ mod tests {
                 ..Default::default()
             },
             spec: None,
-            status: None,
         };
 
         let item = convert_kube_network_policy_to_inventory(

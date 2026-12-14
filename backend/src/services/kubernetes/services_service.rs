@@ -141,7 +141,7 @@ fn convert_kube_service_to_service_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -209,7 +209,7 @@ impl ServicesService {
             let age = s.metadata.creation_timestamp.as_ref().map_or_else(
                 || "Unknown".to_string(),
                 |ts| {
-                    let creation_time = ts.0;
+                    let creation_time = crate::services::kubernetes::utc_time(ts.0);
                     let duration = Utc::now().signed_duration_since(creation_time);
                     if duration.num_days() > 0 {
                         format!("{}d", duration.num_days())

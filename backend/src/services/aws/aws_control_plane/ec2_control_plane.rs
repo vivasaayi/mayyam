@@ -882,15 +882,13 @@ impl Ec2ControlPlane {
                     })?;
             }
             "userData" => {
-                // For user data we directly encode the value as base64 and send
-                let encoded_value = base64::encode(value.as_bytes());
-                // Convert to aws_smithy_types::Blob
-                let blob = ::aws_smithy_types::Blob::new(encoded_value.into_bytes());
+                // The EC2 query serializer base64-encodes the blob on the wire.
+                let blob = aws_smithy_types::Blob::new(value.as_bytes());
                 client
                     .modify_instance_attribute()
                     .instance_id(instance_id)
                     .user_data(
-                        aws_sdk_ec2::types::BlobAttributeValue::builder()
+                        aws_sdk_ec2::types::SecureBlobAttributeValue::builder()
                             .value(blob)
                             .build(),
                     )

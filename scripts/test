@@ -40,7 +40,7 @@ for path in sys.stdin.buffer.read().split(b"\0"):
       zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055 \
       dir /src --redact --no-banner || result=1
     (cd frontend && npm audit --audit-level=high) || result=1
-    (cd backend && cargo-audit audit --file Cargo.lock) || result=1
+    (cd backend && cargo-audit audit --deny warnings --file Cargo.lock) || result=1
     exit "$result"
     ;;
   *) echo 'Usage: scripts/test unit|integration|ui|recovery|security|acceptance [integration]' >&2; exit 2 ;;

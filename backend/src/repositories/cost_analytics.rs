@@ -278,7 +278,7 @@ impl CostAnalyticsRepository {
         let statement = Statement::from_string(DatabaseBackend::Postgres, query);
         let query_result = self
             .db
-            .query_all(statement)
+            .query_all_raw(statement)
             .await
             .map_err(|e| AppError::Database(e))?;
 

@@ -573,7 +573,7 @@ impl CloudWatchScraper {
             ]);
 
             let statement = build_statement(backend, insert);
-            db.execute(statement).await?;
+            db.execute_raw(statement).await?;
         }
 
         info!(table = %table_name, count = records.len(), "Persisted metrics to database");
@@ -614,7 +614,7 @@ impl CloudWatchScraper {
             .to_owned();
 
         let statement = backend.build(&create_table);
-        db.execute(statement).await?;
+        db.execute_raw(statement).await?;
         Ok(())
     }
 
@@ -711,11 +711,11 @@ fn dimensions_to_map(dimensions: &[Dimension]) -> HashMap<String, String> {
 
 fn record_id_value() -> sea_query::Value {
     let id = Uuid::new_v4().to_string();
-    sea_query::Value::String(Some(Box::new(id)))
+    sea_query::Value::String(Some(id))
 }
 
 fn string_value<S: Into<String>>(value: S) -> sea_query::Value {
-    sea_query::Value::String(Some(Box::new(value.into())))
+    sea_query::Value::String(Some(value.into()))
 }
 
 fn build_statement(backend: DatabaseBackend, query: sea_query::InsertStatement) -> Statement {

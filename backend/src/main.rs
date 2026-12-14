@@ -70,6 +70,11 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // Kubernetes and Smithy enable different Rustls providers in the same binary.
+    rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .expect("install the TLS provider before constructing clients");
+
     // Initialize logging
     utils::logging::init_logger();
 

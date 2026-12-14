@@ -71,7 +71,7 @@ impl NamespacesService {
                 .metadata
                 .creation_timestamp
                 .as_ref()
-                .map(|timestamp| timestamp.0);
+                .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0));
 
             let age = created_at.as_ref().map_or_else(
                 || "Unknown".to_string(),
@@ -124,7 +124,7 @@ impl NamespacesService {
                     .metadata
                     .creation_timestamp
                     .as_ref()
-                    .map(|timestamp| timestamp.0);
+                    .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0));
                 NamespaceInventoryItem {
                     cluster_id: cluster_id.to_string(),
                     name,

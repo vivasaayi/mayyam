@@ -25,7 +25,7 @@ async fn build_repo() -> Arc<LlmProviderModelRepository> {
     let db = Database::connect("sqlite::memory:?cache=shared")
         .await
         .expect("connect sqlite");
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Sqlite,
         r#"
         CREATE TABLE llm_provider_models (

@@ -1,4 +1,4 @@
-# Mayyam release and security record
+# NaduMayyam release and security record
 
 Reviewed 2026-12-14 against the local draft in `~/work/.org/security.md`, the
 environment contract and `~/work/infra/docs/{vps-security,vps-postgres,adding-a-site}.md`.
@@ -43,6 +43,57 @@ interrupts only the worktree app. Run it outside browser tests. It checks both
 images against the same database. Recheck the assigned port afterwards.
 Neither drill backs up live data or tests the VPS.
 
+## NaduMayyam private inventory
+
+The reserved domain is `nadumayyam.com`. The proposed private origin is `https://staging.nadumayyam.com`. No domain
+registration, DNS update, certificate or public listener is part of this adapter.
+The VPS app accepts only a signed gateway identity for the configured owner.
+The app independently requires the bootstrap owner password and a live session.
+Without the gateway, key and policy, private API access fails closed. Mount the
+operator-provisioned `identity/` directory read-only as described in
+`infra/vps/ansible/apps/mayyam/README.md`. Rotate the pinned public key and
+restart the instance to invalidate the prior key and all sessions.
+
+Only GET health is anonymous on the backend. The gateway must also protect
+the static UI. The owner can sign in, sign out, read their profile, list their
+database inventory and read sanitized cloud inventory for this single-tenant
+environment. Provider payloads, arbitrary tags, database passwords and login
+names are withheld. Provision only synthetic staging data. All other private
+routes, including credential writes and resource operations, are denied.
+The same restrictive policy applies to the production manifest. Do not
+promote it for full operational use. Local worktree and integration access
+continues to support the full test suite.
+
+Run `bash scripts/tests/secure-cookie.sh` on a running disposable worktree.
+It creates a temporary RSA key and isolated HTTPS proxy, checks signed claims
+and rejection cases, exercises the inventory with synthetic records and checks
+logs for disclosure. Never copy the test identity to a stable environment.
+Live acceptance still requires real MFA, an approved identity and device,
+denial from unauthorized devices, isolated recovery and VPS network checks.
+
+The build uses Vite and Vitest. AWS clients use the modern Smithy HTTPS client
+and regional signing. Multi-region SigV4a endpoints are outside this profile.
+The Actix listener behind Nginx uses HTTP/1.1. Kubernetes types use the 1.32
+API schema. Verify against the target cluster before granting provider access.
+
+## Rust dependency controls
+
+Run `bash scripts/test security` before release. Cargo audit denies all warnings,
+including unmaintained and yanked packages. The lockfile pins the maintained
+`sad-chrono` implementation for application and transitive use. SQLx, SeaORM,
+Arrow and cron require the chrono 0.4 package name. The local compatibility
+crate re-exports the same implementation for those callers. It contains no
+date arithmetic or copy of upstream Chrono. Verify with
+`cargo tree --locked -i sad-chrono` from backend. Keep this adapter until
+the dependent libraries support a shared maintained time type directly.
+
+The updated graph replaces dotenv with dotenvy and yaml-rust with yaml-rust2.
+Removing unused env_logger drops humantime. Parquet, Smithy, Hyper and SeaORM
+dependency updates remove paste, pin-utils and proc-macro-error2. Patched
+anyhow, lru, rand, rustix and Tokio versions and replacement spin and
+pin-project-lite releases are recorded in Cargo.lock. The binary selects
+AWS-LC before constructing TLS clients for Kubernetes and AWS.
+
 ## Promotion and recovery
 
 - Mac integration reserves 127.0.0.1 port 20180. The existing mayyam-tailnet
@@ -71,9 +122,9 @@ Neither drill backs up live data or tests the VPS.
 | Area | Controls and outstanding evidence |
 |---|---|
 | Data | Saved resource credentials, cloud inventory, costs, schemas, telemetry and prompts. Operators must define retention, deletion and approved recipients before real data. No providers configured by this adapter. |
-| Access | Local web, health and login. Managed registration is disabled at both layers. Only the active bootstrap owner with the admin role can sign in. Each private request reloads the owner and checks the password hash and role. No public ingress. Per-resource permissions, step-up authorization, MFA and owner recovery remain outstanding. |
+| Access | Local web, health and login. Managed registration is disabled at both layers. Only the active bootstrap owner with the admin role can sign in. Each private request reloads the owner and checks the password hash and role. No public ingress. VPS access is limited to private inventory. Live MFA and recovery still require verification. |
 | Sessions | Managed login issues an opaque HttpOnly SameSite Strict cookie. VPS cookies require HTTPS and use the __Host- prefix. Origin must match the host for writes through Nginx. Keep Actix loopback-only. In-memory sessions expire after 10 idle or 30 total minutes and are revoked by logout or process restart. Run one replica. Unmanaged legacy deployments still use local storage and bearer tokens. |
 | Identities | Non-root runtime, no capabilities, read-only root and bounded resources. Role mayyam owns its database for migrations. App receives only app files from private state. Operator must manage rotation, preserve encryption material and verify invalidation. |
 | Recovery | Mac and VPS data are separate. Backup owner, RPO/RTO, off-host restore, alerts, incident drills and denial of VPS-to-Mac access need evidence. Isolate affected services and revoke sessions and provider credentials before recovery. |
 | Local evidence | Two independent stacks, distinct passwords, ports and data, cross-login denial, successful restart and teardown isolation. Anonymous data requests, default password and registration rejected. |
-| Release blockers | Gitleaks found no unreviewed matches. Six inline exceptions cover public encryption fixtures in the legacy YAML files. Never reuse these values. npm audit reports 9 high and no critical findings in the build tooling. cargo-audit reports 29 findings including legacy TLS, SQLx and AWS dependencies. The security command must continue to fail until remediation. No live VPS acceptance, registry publication or stable promotion. |
+| Release blockers | Gitleaks found no unreviewed matches. Six inline exceptions cover public encryption fixtures in the legacy YAML files. Never reuse these values. Run all three scanners on every candidate. A clean dependency scan cannot establish live identity or network isolation. No live VPS acceptance, registry publication or stable promotion. |

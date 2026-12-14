@@ -14,4 +14,4 @@ chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
-sea-orm = { version = "0.12", optional = true, default-features = false, features = ["macros", "with-chrono", "with-json", "with-uuid"] }
+sea-orm = { version = "2.0.4", optional = true, default-features = false, features = ["macros", "with-chrono", "with-json", "with-uuid"] }

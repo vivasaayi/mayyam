@@ -3,7 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 worktree_hash="$(printf '%s' "$root" | shasum -a 256 | cut -c1-12)"
-base_hash="$(cd "$root" && shasum -a 256 Dockerfile.base backend/Cargo.toml backend/crates/*/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml | shasum -a 256 | cut -c1-16)"
+base_hash="$(cd "$root" && shasum -a 256 Dockerfile.base backend/Cargo.toml backend/compat/chrono/Cargo.toml backend/compat/chrono/src/lib.rs backend/crates/*/Cargo.toml backend/Cargo.lock backend/rust-toolchain.toml | shasum -a 256 | cut -c1-16)"
 project="mayyam-e2e-$worktree_hash"
 export MAYYAM_E2E_BASE_IMAGE="mayyam-e2e-backend-base:$base_hash"
 backend_hash="$(cd "$root" && { printf '%s\n' "$base_hash"; shasum -a 256 backend/Dockerfile.e2e; } | shasum -a 256 | cut -c1-16)"

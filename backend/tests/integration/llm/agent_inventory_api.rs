@@ -30,7 +30,7 @@ async fn llm_agent_inventory_pillar_reports_contract() {
     let db = Database::connect("sqlite::memory:?cache=shared")
         .await
         .expect("connect sqlite");
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Sqlite,
         r#"
         CREATE TABLE llm_provider_models (
@@ -47,7 +47,7 @@ async fn llm_agent_inventory_pillar_reports_contract() {
     ))
     .await
     .expect("create llm_provider_models");
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Sqlite,
         r#"
         CREATE TABLE prompt_templates (

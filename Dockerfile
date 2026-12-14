@@ -65,6 +65,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 RUN sccache --version
 
+COPY backend/compat ./compat/
 COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates/aws-inventory/Cargo.toml crates/aws-inventory/
 COPY backend/crates/kafka-inventory/Cargo.toml crates/kafka-inventory/
@@ -103,6 +104,7 @@ WORKDIR /usr/src/app
 
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 
+COPY backend/compat ./compat/
 COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates ./crates/
 COPY backend/src ./src/

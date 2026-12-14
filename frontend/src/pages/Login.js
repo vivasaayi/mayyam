@@ -67,7 +67,7 @@ const Login = () => {
           <CCol md={8} lg={6} xl={5}>
             <CCard className="p-4 shadow">
               <CCardHeader className="text-center bg-transparent border-bottom-0">
-                <h1>Mayyam</h1>
+                <h1>NaduMayyam</h1>
                 <p className="text-medium-emphasis">DevOps/SRE Toolbox</p>
               </CCardHeader>
               

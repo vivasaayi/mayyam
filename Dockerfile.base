@@ -69,6 +69,7 @@ RUN sccache --version
 
 FROM tools AS dependencies
 
+COPY backend/compat ./compat/
 COPY backend/Cargo.toml backend/Cargo.lock ./
 COPY backend/crates/aws-inventory/Cargo.toml crates/aws-inventory/
 COPY backend/crates/kafka-inventory/Cargo.toml crates/kafka-inventory/

@@ -1,6 +1,8 @@
 services:
   app:
     extends: {file: deploy/app.yaml, service: app}
+    volumes:
+      - ${MAYYAM_STATE:?}/identity:/run/identity:ro
     environment:
       MAYYAM_DEPLOYMENT: production
       DB_HOST: postgres

@@ -122,3 +122,27 @@ pub mod prelude {
     pub use super::volume_snapshots_service::VolumeSnapshotsService;
     pub use super::vpa_service::VerticalPodAutoscalerService;
 }
+
+// Kubernetes timestamps use jiff. The inventory API retains its chrono contract.
+fn utc_time(value: k8s_openapi::jiff::Timestamp) -> chrono::DateTime<chrono::Utc> {
+    let nanos = value.as_nanosecond();
+    chrono::DateTime::from_timestamp(
+        nanos.div_euclid(1_000_000_000) as i64,
+        nanos.rem_euclid(1_000_000_000) as u32,
+    )
+    .expect("jiff timestamps fit in chrono")
+}
+
+#[cfg(test)]
+fn fixture_time(value: chrono::DateTime<chrono::Utc>) -> k8s_openapi::jiff::Timestamp {
+    k8s_openapi::jiff::Timestamp::new(value.timestamp(), value.timestamp_subsec_nanos() as i32)
+        .expect("valid Kubernetes fixture time")
+}
+
+#[test]
+fn kubernetes_timestamp_roundtrip() {
+    for seconds in [-1, 0, 1_800_000_000] {
+        let time = chrono::DateTime::from_timestamp(seconds, 123_456_789).unwrap();
+        assert_eq!(utc_time(fixture_time(time)), time);
+    }
+}

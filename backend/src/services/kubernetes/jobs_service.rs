@@ -109,15 +109,15 @@ fn convert_kube_job_to_job_inventory(
             .unwrap_or(false),
         start_time: status
             .and_then(|status| status.start_time.as_ref())
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         completion_time: status
             .and_then(|status| status.completion_time.as_ref())
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         created_at: job
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }

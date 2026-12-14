@@ -106,7 +106,7 @@ pub fn convert_kube_pod_to_pod_info(pod: &Pod, current_namespace: &str) -> PodIn
     let age = pod.metadata.creation_timestamp.as_ref().map_or_else(
         || "Unknown".to_string(),
         |ts| {
-            let creation_time = ts.0;
+            let creation_time = crate::services::kubernetes::utc_time(ts.0);
             let duration = Utc::now().signed_duration_since(creation_time);
             if duration.num_days() > 0 {
                 format!("{}d", duration.num_days())
@@ -240,7 +240,7 @@ fn convert_kube_pod_to_pod_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -274,14 +274,14 @@ fn convert_kube_event_to_event_inventory(
         involved_object_name: involved_object.name.clone(),
         related_object_kind: related_object.and_then(|object| object.kind.clone()),
         related_object_name: related_object.and_then(|object| object.name.clone()),
-        first_timestamp: event.first_timestamp.as_ref().map(|timestamp| timestamp.0),
-        last_timestamp: event.last_timestamp.as_ref().map(|timestamp| timestamp.0),
-        event_time: event.event_time.as_ref().map(|timestamp| timestamp.0),
+        first_timestamp: event.first_timestamp.as_ref().map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
+        last_timestamp: event.last_timestamp.as_ref().map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
+        event_time: event.event_time.as_ref().map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         created_at: event
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -346,7 +346,7 @@ fn convert_kube_pod_to_pod_log_inventory(
                         .metadata
                         .creation_timestamp
                         .as_ref()
-                        .map(|timestamp| timestamp.0),
+                        .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
                     collected_at,
                 }
             })
@@ -418,7 +418,7 @@ fn convert_kube_pod_to_pod_exec_inventory(
                         .metadata
                         .creation_timestamp
                         .as_ref()
-                        .map(|timestamp| timestamp.0),
+                        .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
                     collected_at,
                 }
             })
@@ -898,9 +898,7 @@ impl PodService {
         container_name: Option<&str>,
         previous: bool,
         tail_lines: Option<i64>,
-    ) -> Result<impl futures::Stream<Item = Result<bytes::Bytes, kube::Error>>, AppError> {
-        use futures::StreamExt;
-        use futures_util::TryStreamExt;
+    ) -> Result<impl futures::Stream<Item = Result<bytes::Bytes, std::io::Error>>, AppError> {
         debug!(target: "mayyam::services::kubernetes::pod", cluster_name = cluster_config.api_server_url.as_deref().unwrap_or("unknown"), %namespace, %pod_name, "Streaming pod logs");
         let client = Self::get_kube_client(cluster_config).await?;
         let api: Api<Pod> = Api::namespaced(client, namespace);
@@ -921,16 +919,7 @@ impl PodService {
         use tokio_util::compat::FuturesAsyncReadCompatExt;
         let compat_reader = log_reader.compat();
 
-        let stream =
-            tokio_util::io::ReaderStream::new(compat_reader).map_err(|e: std::io::Error| {
-                kube::Error::Api(kube::error::ErrorResponse {
-                    status: "Failure".to_string(),
-                    message: e.to_string(),
-                    reason: "InternalError".to_string(),
-                    code: 500,
-                })
-            });
-
+        let stream = tokio_util::io::ReaderStream::new(compat_reader);
         Ok(stream)
     }
 
@@ -990,7 +979,7 @@ mod tests {
             metadata: ObjectMeta {
                 name: Some("pod-a.started".to_string()),
                 namespace: Some("apps".to_string()),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             type_: Some("Warning".to_string()),
@@ -1012,9 +1001,9 @@ mod tests {
                 name: Some("node-a".to_string()),
                 ..Default::default()
             }),
-            first_timestamp: Some(Time(first_timestamp)),
-            last_timestamp: Some(Time(last_timestamp)),
-            event_time: Some(MicroTime(event_time)),
+            first_timestamp: Some(Time(crate::services::kubernetes::fixture_time(first_timestamp))),
+            last_timestamp: Some(Time(crate::services::kubernetes::fixture_time(last_timestamp))),
+            event_time: Some(MicroTime(crate::services::kubernetes::fixture_time(event_time))),
             ..Default::default()
         };
 
@@ -1095,7 +1084,7 @@ mod tests {
                 namespace: Some("apps".to_string()),
                 labels: Some(labels),
                 annotations: Some(annotations),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 owner_references: Some(vec![OwnerReference {
                     api_version: "apps/v1".to_string(),
                     kind: "ReplicaSet".to_string(),
@@ -1241,7 +1230,7 @@ mod tests {
                 namespace: Some("apps".to_string()),
                 labels: Some(labels),
                 annotations: Some(annotations),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 owner_references: Some(vec![OwnerReference {
                     api_version: "apps/v1".to_string(),
                     kind: "ReplicaSet".to_string(),

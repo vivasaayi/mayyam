@@ -33,7 +33,7 @@ pub async fn run_migrations(db: &DatabaseConnection) -> Result<(), DbErr> {
         );
     "#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_table_sql.to_string(),
     ))
@@ -44,7 +44,7 @@ pub async fn run_migrations(db: &DatabaseConnection) -> Result<(), DbErr> {
 
     // We use a raw query and simple mapping since we just need the strings
     let applied_migrations_result = db
-        .query_all(Statement::from_string(
+        .query_all_raw(Statement::from_string(
             DbBackend::Postgres,
             applied_stmt.to_string(),
         ))
@@ -89,7 +89,7 @@ pub async fn run_migrations(db: &DatabaseConnection) -> Result<(), DbErr> {
                     "INSERT INTO _mayyam_migrations (filename) VALUES ('{}');",
                     filename
                 );
-                db.execute(Statement::from_string(DbBackend::Postgres, record_sql))
+                db.execute_raw(Statement::from_string(DbBackend::Postgres, record_sql))
                     .await?;
                 applied_count += 1;
                 info!("Successfully applied migration: {}", filename);

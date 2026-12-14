@@ -155,7 +155,7 @@ impl NodesService {
             let age = n.metadata.creation_timestamp.as_ref().map_or_else(
                 || "Unknown".to_string(),
                 |ts| {
-                    let creation_time = ts.0;
+                    let creation_time = crate::services::kubernetes::utc_time(ts.0);
                     let duration = Utc::now().signed_duration_since(creation_time);
                     if duration.num_days() > 0 {
                         format!("{}d", duration.num_days())
@@ -236,7 +236,7 @@ impl NodesService {
                     .metadata
                     .creation_timestamp
                     .as_ref()
-                    .map(|timestamp| timestamp.0);
+                    .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0));
 
                 let mut internal_ip = None;
                 let mut external_ip = None;

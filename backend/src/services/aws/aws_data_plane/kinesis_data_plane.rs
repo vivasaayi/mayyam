@@ -172,7 +172,9 @@ impl KinesisDataPlane {
             result_records.push(crate::services::aws::aws_types::kinesis::KinesisRecord {
                 sequence_number: record.sequence_number().to_string(),
                 data: BASE64.encode(data.as_ref()),
-                partition_key: record.partition_key().to_string(),
+                partition_key: record.partition_key().ok_or_else(|| {
+                    AppError::ExternalService("Kinesis record missing partition key".into())
+                })?.to_owned(),
                 approximate_arrival_timestamp: record
                     .approximate_arrival_timestamp()
                     .map(|ts| ts.secs().to_string())

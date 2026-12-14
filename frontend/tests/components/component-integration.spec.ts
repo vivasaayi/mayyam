@@ -26,7 +26,7 @@ test('AG Grid renders the database connection columns', async ({ page }) => {
 
 test('CoreUI renders the header, cards and actions', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.header').getByText('Mayyam')).toBeVisible();
+  await expect(page.locator('.header').getByText('NaduMayyam', { exact: true })).toBeVisible();
   await expect(page.locator('.card').getByText('Resource Usage')).toBeVisible();
   await expect(page.getByText('Manage', { exact: true }).first()).toBeVisible();
 });

@@ -3,9 +3,13 @@ members = ["crates/*"]
 default-members = [".", "crates/*"]
 resolver = "2"
 
+# Adapt downstream chrono 0.4 imports to the same maintained date/time library.
+[patch.crates-io]
+chrono = { path = "compat/chrono" }
+
 [workspace.dependencies]
 mayyam-posture = { path = "crates/posture" }
-chrono = { version = "=0.4.31", features = ["serde"] }
+chrono = { package = "sad-chrono", version = "=0.5.2", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 uuid = { version = "1.3", features = ["v4", "serde"] }
@@ -20,12 +24,13 @@ license = "MIT"
 default-run = "mayyam"
 
 [dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 mayyam-aws-inventory = { path = "crates/aws-inventory", features = ["orm"] }
 mayyam-kafka-inventory = { path = "crates/kafka-inventory" }
 mayyam-mysql-inventory = { path = "crates/mysql-inventory" }
 
 # Web framework
-actix-web = "4.4"
+actix-web = { version = "4.23.1", default-features = false, features = ["cookies-0_18", "macros", "unicode", "compat", "compress-gzip", "compress-brotli", "compress-zstd"] }
 actix-rt = "2.9"
 actix-cors = "0.6"
 
@@ -33,19 +38,14 @@ actix-cors = "0.6"
 clap = { version = "4.4", features = ["derive"] }
 
 # Logger
-env_logger = "0.10"
 
 # Database ORM
-sea-orm = { version = "0.12", features = ["sqlx-postgres", "sqlx-mysql", "sqlx-sqlite", "runtime-tokio-rustls", "macros"] }
-sea-orm-migration = "0.12"
-sea-query = "0.30"
-sqlx = { version = "=0.7.0", features = ["runtime-tokio-rustls", "postgres", "mysql", "sqlite", "json", "chrono", "uuid"] }
+sea-orm = { version = "2.0.4", features = ["sqlx-postgres", "sqlx-mysql", "sqlx-sqlite", "runtime-tokio-rustls", "macros"] }
+sea-query = "1.0"
 redis = { version = "0.23", features = ["tokio-comp"] }
-opensearch = "2.2"
 
 # GraphQL
 async-graphql = "5.0"
-async-graphql-actix-web = "5.0"
 
 # Serialization & Deserialization
 serde.workspace = true
@@ -58,10 +58,8 @@ thiserror = "1.0"
 anyhow = "1.0"
 
 # Authentication
-jsonwebtoken = "8.3"
+jsonwebtoken = "9.3"
 bcrypt = "0.15"
-oauth2 = "4.4"
-samael = "0.0.12"  # SAML2 authentication support
 
 # Kafka
 rdkafka = { version = "0.34", features = ["cmake-build"] }
@@ -76,36 +74,38 @@ tempfile = "3.8"   # Temporary file creation for safe operations
 
 # AWS SDKX
 aws-config = "1.1.7"
-aws-sdk-ec2 = "1.23.0"
+# Use Smithy's current HTTPS client. Do not enable the legacy rustls 0.21
+# connector or optional multi-region SigV4a signing for regional service calls.
+aws-sdk-ec2 = { version = "1.221.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-smithy-types = "1.1.7"  # Added for AWS SDK date time formatting
-aws-sdk-s3 = "1.23.0"
-aws-sdk-rds = "1.23.0"
-aws-sdk-dynamodb = "1.22.0"
-aws-sdk-kinesis = "1.22.0"
-aws-sdk-sqs = "1.22.0"
-aws-sdk-sns = "1.22.0"
-aws-sdk-lambda = "1.23.0"
-aws-sdk-cloudwatch = "1.23.0"
-aws-sdk-cloudwatchlogs = "1.22.0"
-aws-sdk-elasticache = "1.22.0"
-aws-sdk-opensearch = "1.22.0"
-aws-sdk-costexplorer = "1.22.0"
-aws-sdk-sts = "1.22.0"
-aws-sdk-apigateway = "1.22.0"
-aws-sdk-cloudfront = "1.22.0"
-aws-sdk-elasticloadbalancing = "1.22.0"
-aws-sdk-elasticloadbalancingv2 = "1.22.0"
-aws-sdk-efs = "1.22.0"
+aws-sdk-s3 = { version = "1.129.0", default-features = false, features = ["default-https-client", "rt-tokio", "http-1x"] }
+aws-sdk-rds = { version = "1.131.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "1.110.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-kinesis = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sqs = { version = "1.97.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sns = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-lambda = { version = "1.120.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-cloudwatch = { version = "1.109.1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-cloudwatchlogs = { version = "1.126.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-elasticache = { version = "1.104.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-opensearch = { version = "1.122.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-costexplorer = { version = "1.113.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sts = { version = "1.102.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-apigateway = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-cloudfront = { version = "1.115.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-elasticloadbalancing = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-elasticloadbalancingv2 = { version = "1.110.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-efs = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-types = "1.1.7"
 aws-credential-types = "1.1.7"
 
 # Kubernetes
-kube = { version = "0.85", features = ["runtime", "derive", "ws"] }
-k8s-openapi = { version = "0.19.0", features = ["v1_27"] }
+kube = { version = "4.2.1", features = ["runtime", "derive", "ws"] }
+k8s-openapi = { version = "0.28", features = ["v1_32"] }
 
 # Configuration
-config = "0.13"
-dotenv = "0.15"
+config = { version = "0.15.27", default-features = false, features = ["yaml", "toml", "json"] }
+dotenvy = "0.15"
 
 # Logging
 tracing = "0.1"
@@ -118,12 +118,11 @@ futures = "0.3"
 futures-util = "0.3"  # Added to support auth middleware
 
 # AI integration
-reqwest = { version = "0.11", features = ["json"] }
-async-openai = "0.14"
+reqwest = { version = "0.12", features = ["json", "stream"] }
 
 # Parquet for data processing
-parquet = { version = "50.0", default-features = false, features = ["arrow", "async", "brotli", "flate2", "lz4", "snap"] }
-arrow = { version = "50.0", default-features = false, features = ["prettyprint"] }
+parquet = { version = "60.2", default-features = false, features = ["arrow", "async", "brotli", "flate2-rust_backened", "lz4", "snap"] }
+arrow = { version = "60.2", default-features = false, features = ["prettyprint"] }
 
 # Scheduling utilities
 cron = "0.12"
@@ -139,7 +138,6 @@ once_cell = "1.19"
 dashmap = "5.5"
 sha2 = "0.10"
 shlex = "1.3"
-secrecy = "0.8"
 regex = "1.10"
 md5 = "0.7"
 sqlparser = "0.43"
@@ -151,65 +149,65 @@ hex = "0.4.3"
 rust-embed = "8.11.0"
 actix-web-lab = "0.25.0"
 tokio-util = { version = "0.7.18", features = ["compat", "io"] }
-aws-sdk-iam = "1.106.0"
-aws-sdk-kms = "1.22.0"
-aws-sdk-acm = "1.22.0"
-aws-sdk-cloudtrail = "1.22.0"
-aws-sdk-config = "1.22.0"
-aws-sdk-ecs = "1.22.0"
-aws-sdk-eks = "1.22.0"
-aws-sdk-sfn = "1.22.0"
-aws-sdk-eventbridge = "1.22.0"
-aws-sdk-redshift = "1.22.0"
-aws-sdk-emr = "1.22.0"
-aws-sdk-athena = "1.22.0"
-aws-sdk-glue = "1.22.0"
-aws-sdk-sesv2 = "1.22.0"
-aws-sdk-wafv2 = "1.22.0"
-aws-sdk-backup = "1.22.0"
-aws-sdk-ssm = "1.22.0"
-aws-sdk-apprunner = "1.22.0"
-aws-sdk-globalaccelerator = "1.22.0"
-aws-sdk-batch = "1.22.0"
-aws-sdk-glacier = "1.22.0"
-aws-sdk-storagegateway = "1.22.0"
-aws-sdk-connect = "1.22.0"
-aws-sdk-appsync = "1.22.0"
-aws-sdk-kinesisanalyticsv2 = "1.22.0"
-aws-sdk-autoscaling = "1.22.0"
-aws-sdk-route53 = "1.22.0"
-aws-sdk-secretsmanager = "1.22.0"
-aws-sdk-kafka = "1.22.0"
-aws-sdk-guardduty = "1.22.0"
-aws-sdk-memorydb = "1.22.0"
-aws-sdk-elasticbeanstalk = "1.22.0"
-aws-sdk-datasync = "1.22.0"
-aws-sdk-fsx = "1.22.0"
-aws-sdk-timestreamwrite = "1.22.0"
-aws-sdk-firehose = "1.22.0"
-aws-sdk-lakeformation = "1.22.0"
-aws-sdk-lightsail = "1.22.0"
-aws-sdk-quicksight = "1.22.0"
-aws-sdk-mq = "1.22.0"
-aws-sdk-shield = "1.22.0"
-aws-sdk-securityhub = "1.22.0"
-aws-sdk-inspector2 = "1.22.0"
-aws-sdk-macie2 = "1.22.0"
-aws-sdk-organizations = "1.22.0"
-aws-sdk-controltower = "1.22.0"
-aws-sdk-servicecatalog = "1.22.0"
-aws-sdk-trustedadvisor = "1.22.0"
-aws-sdk-computeoptimizer = "1.22.0"
-aws-sdk-health = "1.22.0"
-aws-sdk-resiliencehub = "1.22.0"
-aws-sdk-cloudcontrol = "1.22.0"
-aws-sdk-mgn = "1.22.0"
-aws-sdk-drs = "1.22.0"
-aws-sdk-bedrock = "1.22.0"
+aws-sdk-iam = { version = "1.106.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-kms = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-acm = { version = "1.99.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-cloudtrail = { version = "1.105.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-config = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-ecs = { version = "1.116.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-eks = { version = "1.125.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sfn = { version = "1.101.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-eventbridge = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-redshift = { version = "1.104.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-emr = { version = "1.105.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-athena = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-glue = { version = "1.140.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sesv2 = { version = "1.115.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-wafv2 = { version = "1.111.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-backup = { version = "1.107.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-ssm = { version = "1.107.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-apprunner = { version = "1.97.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-globalaccelerator = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-batch = { version = "1.108.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-glacier = { version = "1.97.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-storagegateway = { version = "1.104.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-connect = { version = "1.162.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-appsync = { version = "1.109.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-kinesisanalyticsv2 = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-autoscaling = { version = "1.111.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-route53 = { version = "1.109.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-secretsmanager = { version = "1.102.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-kafka = { version = "1.105.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-guardduty = { version = "1.118.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-memorydb = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-elasticbeanstalk = { version = "1.97.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-datasync = { version = "1.107.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-fsx = { version = "1.109.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-timestreamwrite = { version = "1.97.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-firehose = { version = "1.104.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-lakeformation = { version = "1.101.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-lightsail = { version = "1.102.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-quicksight = { version = "1.126.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-mq = { version = "1.99.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-shield = { version = "1.96.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-securityhub = { version = "1.107.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-inspector2 = { version = "1.109.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-macie2 = { version = "1.99.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-organizations = { version = "1.111.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-controltower = { version = "1.104.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-servicecatalog = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-trustedadvisor = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-computeoptimizer = { version = "1.101.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-health = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-resiliencehub = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-cloudcontrol = { version = "1.97.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-mgn = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-drs = { version = "1.99.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-bedrock = { version = "1.137.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 
 [dev-dependencies]
 mockall = "0.11"
-reqwest = { version = "0.11", features = ["json"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
 # Additional testing dependencies
 rstest = "0.18"
 proptest = "1.0"

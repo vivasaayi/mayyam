@@ -14,7 +14,7 @@
 
 use super::auth::Claims;
 use crate::models::user::Model;
-use actix_web::cookie::{Cookie, SameSite};
+use actix_web::cookie_0_18::{Cookie, SameSite};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -87,12 +87,12 @@ pub fn issue(id: Uuid, password: &str) -> Option<Cookie<'static>> {
         },
     );
     Some(
-        Cookie::build(name(), token)
+        Cookie::build((name(), token))
             .path("/")
             .http_only(true)
             .secure(secure())
             .same_site(SameSite::Strict)
-            .finish(),
+            .build(),
     )
 }
 

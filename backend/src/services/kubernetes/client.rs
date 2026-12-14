@@ -19,7 +19,6 @@ use kube::{
     Client,
 };
 use once_cell::sync::Lazy;
-use secrecy::Secret;
 use sha2::{Digest, Sha256};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -140,10 +139,10 @@ impl ClientFactory {
             named_user.name = user_name.clone();
             let mut auth = kube::config::AuthInfo::default();
             if let Some(token) = &cluster_config.token {
-                auth.token = Some(Secret::new(token.clone()));
+                auth.token = Some(token.clone().into());
             }
             auth.client_certificate_data = b64_if_needed(&cluster_config.client_certificate_data);
-            auth.client_key_data = b64_if_needed(&cluster_config.client_key_data).map(Secret::new);
+            auth.client_key_data = b64_if_needed(&cluster_config.client_key_data).map(Into::into);
             named_user.auth_info = Some(auth);
             kubeconfig.auth_infos.push(named_user);
 
@@ -152,7 +151,7 @@ impl ClientFactory {
             named_ctx.name = context_name.clone();
             named_ctx.context = Some(kube::config::Context {
                 cluster: cluster_name,
-                user: user_name,
+                user: Some(user_name),
                 namespace: None,
                 ..Default::default()
             });

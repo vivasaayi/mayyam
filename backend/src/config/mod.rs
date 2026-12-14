@@ -283,7 +283,7 @@ pub struct KubernetesClusterConfig {
 
 pub fn load_config() -> Result<Config, Box<dyn Error>> {
     // Load .env file if it exists
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     let config_path = env::var("CONFIG_FILE").unwrap_or_else(|_| "config".to_string());
 

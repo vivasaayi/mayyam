@@ -61,11 +61,17 @@ const ExplainPlans = lazy(() => import("./pages/ExplainPlans")); // Import for E
 const AiAnalysis = lazy(() => import("./pages/AiAnalysis")); // Import for AI Analysis
 const PerformanceMonitoring = lazy(() => import("./pages/PerformanceMonitoring")); // Import for Performance Monitoring
 
+const PrivateInventory = lazy(() => import("./pages/PrivateInventory"));
+
 const App = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user, logout } = useAuth();
 
   if (isLoading) {
     return <LoadingFallback />;
+  }
+
+  if (isAuthenticated && user?.inventoryOnly) {
+    return <Suspense fallback={<LoadingFallback />}><PrivateInventory logout={logout} /></Suspense>;
   }
 
   return (

@@ -45,7 +45,7 @@ fn group_columns(
 
 pub async fn collect(conn: &DatabaseConnection) -> Result<SchemaInventory, AppError> {
     let rows = conn
-        .query_all(Statement::from_string(
+        .query_all_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
         SELECT t.table_schema, t.table_name, c.column_name, c.data_type, c.is_nullable

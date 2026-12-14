@@ -19,6 +19,7 @@ ENV RUSTC_WRAPPER=/usr/local/cargo/bin/sccache \
 RUN sccache --version
 
 # Copy Cargo files first for better caching
+COPY compat ./compat/
 COPY Cargo.toml Cargo.lock ./
 COPY .cargo ./.cargo
 

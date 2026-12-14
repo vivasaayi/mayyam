@@ -36,7 +36,12 @@ class Environments(unittest.TestCase):
             self.assertNotIn(app['user'],['0','root'])
             self.assertFalse(any(s.get('ports') for k,s in services.items() if k!='app'))
             self.assertNotIn('docker.sock',str(conf))
+            mounts = {m['target']: m for m in app['volumes']}
+            self.assertTrue(mounts['/run/private']['read_only'])
+            self.assertEqual('/run/identity' in mounts, name in ('production','staging'))
             if name in ('production','staging'):
+                self.assertTrue(mounts['/run/identity']['read_only'])
+                self.assertEqual(mounts['/run/identity']['source'], plan['state']+'/identity')
                 self.assertNotIn('db',services)
                 self.assertEqual(conf['networks']['database']['name'],f'vps-postgres-{name}-private')
 

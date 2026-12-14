@@ -2828,6 +2828,56 @@ pub async fn stream_pod_logs_controller(
     Ok(sse::Sse::from_stream(sse_stream).with_keep_alive(Duration::from_secs(10)))
 }
 
+// kube now streams initial objects individually. Preserve the dashboard's
+// atomic Restarted event, discarding any interrupted initial list.
+fn watch_payload<T: serde::Serialize>(
+    pending: &mut Vec<T>,
+    event: kube::runtime::watcher::Event<T>,
+) -> Option<serde_json::Value> {
+    use kube::runtime::watcher::Event::*;
+    match event {
+        Init => {
+            pending.clear();
+            None
+        }
+        InitApply(object) => {
+            pending.push(object);
+            None
+        }
+        InitDone => Some(json!({"type":"Restarted","objects":std::mem::take(pending)})),
+        Apply(object) => Some(json!({"type":"Applied","object":object})),
+        Delete(object) => Some(json!({"type":"Deleted","object":object})),
+    }
+}
+
+#[cfg(test)]
+mod watch_contract {
+    use super::watch_payload;
+    use kube::runtime::watcher::Event::*;
+    use serde_json::json;
+
+    #[test]
+    fn publishes_only_complete_snapshots_then_deltas() {
+        let mut pending = vec![];
+        assert_eq!(watch_payload(&mut pending, Init), None);
+        assert_eq!(watch_payload(&mut pending, InitApply(1)), None);
+        assert_eq!(watch_payload(&mut pending, Init), None);
+        assert_eq!(watch_payload(&mut pending, InitApply(2)), None);
+        assert_eq!(
+            watch_payload(&mut pending, InitDone),
+            Some(json!({"type":"Restarted","objects":[2]}))
+        );
+        assert_eq!(
+            watch_payload(&mut pending, Apply(3)),
+            Some(json!({"type":"Applied","object":3}))
+        );
+        assert_eq!(
+            watch_payload(&mut pending, Delete(3)),
+            Some(json!({"type":"Deleted","object":3}))
+        );
+    }
+}
+
 pub async fn watch_pods_controller(
     claims: web::ReqData<Claims>,
     db: web::Data<Arc<DatabaseConnection>>,
@@ -2845,27 +2895,18 @@ pub async fn watch_pods_controller(
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
-    let sse_stream = watch_stream.map(|event_result| -> Result<sse::Event, actix_web::Error> {
-        match event_result {
+    let mut pending = Vec::new();
+    let sse_stream = watch_stream.filter_map(move |result| {
+        let data = match result {
             Ok(event) => {
-                let json = match event {
-                    kube::runtime::watcher::Event::Applied(obj) => {
-                        serde_json::json!({"type": "Applied", "object": obj})
-                    }
-                    kube::runtime::watcher::Event::Deleted(obj) => {
-                        serde_json::json!({"type": "Deleted", "object": obj})
-                    }
-                    kube::runtime::watcher::Event::Restarted(objs) => {
-                        serde_json::json!({"type": "Restarted", "objects": objs})
-                    }
-                };
-                let json_string = serde_json::to_string(&json).unwrap_or_default();
-                Ok(sse::Event::Data(sse::Data::new(json_string)))
+                watch_payload(&mut pending, event).map(|json| sse::Data::new(json.to_string()))
             }
-            Err(e) => Ok(sse::Event::Data(
-                sse::Data::new(format!("ERROR: {}", e)).event("error"),
-            )),
-        }
+            Err(_) => {
+                pending.clear();
+                Some(sse::Data::new("Watch interrupted").event("error"))
+            }
+        };
+        futures::future::ready(data.map(|data| Ok::<_, actix_web::Error>(sse::Event::Data(data))))
     });
 
     Ok(sse::Sse::from_stream(sse_stream).with_keep_alive(Duration::from_secs(10)))
@@ -2888,27 +2929,18 @@ pub async fn watch_events_controller(
         .await
         .map_err(|e| actix_web::error::ErrorInternalServerError(e))?;
 
-    let sse_stream = watch_stream.map(|event_result| -> Result<sse::Event, actix_web::Error> {
-        match event_result {
+    let mut pending = Vec::new();
+    let sse_stream = watch_stream.filter_map(move |result| {
+        let data = match result {
             Ok(event) => {
-                let json = match event {
-                    kube::runtime::watcher::Event::Applied(obj) => {
-                        serde_json::json!({"type": "Applied", "object": obj})
-                    }
-                    kube::runtime::watcher::Event::Deleted(obj) => {
-                        serde_json::json!({"type": "Deleted", "object": obj})
-                    }
-                    kube::runtime::watcher::Event::Restarted(objs) => {
-                        serde_json::json!({"type": "Restarted", "objects": objs})
-                    }
-                };
-                let json_string = serde_json::to_string(&json).unwrap_or_default();
-                Ok(sse::Event::Data(sse::Data::new(json_string)))
+                watch_payload(&mut pending, event).map(|json| sse::Data::new(json.to_string()))
             }
-            Err(e) => Ok(sse::Event::Data(
-                sse::Data::new(format!("ERROR: {}", e)).event("error"),
-            )),
-        }
+            Err(_) => {
+                pending.clear();
+                Some(sse::Data::new("Watch interrupted").event("error"))
+            }
+        };
+        futures::future::ready(data.map(|data| Ok::<_, actix_web::Error>(sse::Event::Data(data))))
     });
 
     Ok(sse::Sse::from_stream(sse_stream).with_keep_alive(Duration::from_secs(10)))

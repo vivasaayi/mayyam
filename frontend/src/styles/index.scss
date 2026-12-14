@@ -9,7 +9,7 @@ $warning: #f9b115;
 $danger: #e55353;
 
 // Import CoreUI styles
-@import "~@coreui/coreui/scss/coreui";
+@import "@coreui/coreui/scss/coreui";
 
 // Import custom component styles
 @import "./workflow-grid.scss";

@@ -85,10 +85,10 @@ fn convert_kube_cronjob_to_cronjob_inventory(
         active_jobs,
         last_schedule_time: status
             .and_then(|status| status.last_schedule_time.as_ref())
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         last_successful_time: status
             .and_then(|status| status.last_successful_time.as_ref())
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         job_completions: job_spec.and_then(|job_spec| job_spec.completions),
         job_parallelism: job_spec.and_then(|job_spec| job_spec.parallelism),
         job_backoff_limit: job_spec.and_then(|job_spec| job_spec.backoff_limit),
@@ -114,7 +114,7 @@ fn convert_kube_cronjob_to_cronjob_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }

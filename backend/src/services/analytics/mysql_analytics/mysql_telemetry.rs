@@ -622,13 +622,13 @@ impl MySqlTelemetryCollector {
 }
 
 async fn query_all(conn: &DatabaseConnection, sql: &str) -> Result<Vec<QueryResult>, AppError> {
-    conn.query_all(Statement::from_string(DbBackend::MySql, sql.to_string()))
+    conn.query_all_raw(Statement::from_string(DbBackend::MySql, sql.to_string()))
         .await
         .map_err(AppError::Database)
 }
 
 async fn query_one(conn: &DatabaseConnection, sql: &str) -> Result<Option<QueryResult>, AppError> {
-    conn.query_one(Statement::from_string(DbBackend::MySql, sql.to_string()))
+    conn.query_one_raw(Statement::from_string(DbBackend::MySql, sql.to_string()))
         .await
         .map_err(AppError::Database)
 }

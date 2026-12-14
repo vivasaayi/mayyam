@@ -56,7 +56,7 @@ PY
     printf 'MAYYAM_TAILNET_IP=%s\nMAYYAM_TAILNET_BACKEND_IMAGE=%s\nMAYYAM_TAILNET_DB_PASSWORD=%s\n' \
       "$tailnet_ip" "$backend_image" "$database_password" > "$state/deploy.env.tmp"
     mv "$state/deploy.env.tmp" "$state/deploy.env"
-    [[ -x frontend/node_modules/.bin/react-scripts ]] || { echo 'Install frontend dependencies first: cd frontend && npm ci --legacy-peer-deps' >&2; exit 1; }
+    [[ -x frontend/node_modules/.bin/vite ]] || { echo 'Install frontend dependencies first: cd frontend && npm ci --legacy-peer-deps' >&2; exit 1; }
     (cd frontend && REACT_APP_API_URL="http://$tailnet_ip:18765" npm run build)
     if [[ "$recreate" == 1 ]]; then
       "${compose[@]}" up -d --force-recreate --wait --wait-timeout 180 postgres backend

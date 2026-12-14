@@ -96,7 +96,7 @@ impl ExplainPlanService {
 
         let backend = db.get_database_backend();
         let res = db
-            .query_one(Statement::from_string(backend, query))
+            .query_one_raw(Statement::from_string(backend, query))
             .await
             .map_err(|e| format!("Failed to execute EXPLAIN: {}", e))?
             .ok_or_else(|| "EXPLAIN returned no results".to_string())?;

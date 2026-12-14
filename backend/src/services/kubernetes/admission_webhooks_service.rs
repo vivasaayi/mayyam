@@ -171,7 +171,7 @@ fn convert_webhook_to_inventory(
         created_at: metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -332,7 +332,7 @@ mod tests {
                     "mayyam.io/runbook".to_string(),
                     "admission".to_string(),
                 )])),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             webhooks: Some(vec![ValidatingWebhook {

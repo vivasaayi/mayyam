@@ -114,7 +114,7 @@ impl DatabaseService {
                 let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
 
                 // Query MySQL for connection statistics
-                let _stats = ConnectionTrait::query_one(
+                let _stats = ConnectionTrait::query_one_raw(
                     &conn,
                     Statement::from_string(
                         DbBackend::MySql,
@@ -124,7 +124,7 @@ impl DatabaseService {
                 .await
                 .map_err(AppError::Database)?;
 
-                let _version_result = ConnectionTrait::query_one(
+                let _version_result = ConnectionTrait::query_one_raw(
                     &conn,
                     Statement::from_string(
                         DbBackend::MySql,
@@ -210,7 +210,7 @@ impl DatabaseService {
                 let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
 
                 // Get all tables in the database
-                let _tables_result = ConnectionTrait::query_all(
+                let _tables_result = ConnectionTrait::query_all_raw(
                     &conn,
                     Statement::from_string(DbBackend::MySql, "SHOW TABLES".to_string()),
                 )
@@ -225,7 +225,7 @@ impl DatabaseService {
 
                     // Get columns for this table
                     let columns_query = format!("DESCRIBE {}", table_name);
-                    let _columns_result = ConnectionTrait::query_all(
+                    let _columns_result = ConnectionTrait::query_all_raw(
                         &conn,
                         Statement::from_string(DbBackend::MySql, columns_query),
                     )

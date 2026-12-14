@@ -338,7 +338,7 @@ impl AwsResourceRepository {
 
         let query_result = self
             .db
-            .query_all(statement)
+            .query_all_raw(statement)
             .await
             .map_err(|e| AppError::Database(e))?;
 
@@ -434,7 +434,7 @@ impl AwsResourceRepository {
 
         let query_result = self
             .db
-            .query_all(statement)
+            .query_all_raw(statement)
             .await
             .map_err(|e| AppError::Database(e))?;
 
@@ -500,7 +500,7 @@ impl AwsResourceRepository {
 
         let query_result = self
             .db
-            .query_all(statement)
+            .query_all_raw(statement)
             .await
             .map_err(|e| AppError::Database(e))?;
 

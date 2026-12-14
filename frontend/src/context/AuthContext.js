@@ -38,7 +38,7 @@ export const AuthProvider = ({ children }) => {
       } else if (stored) {
         axios.defaults.headers.common.Authorization = headers.Authorization;
       }
-      setUser(data);
+      setUser({ ...data, inventoryOnly: responseHeaders["x-mayyam-access"] === "inventory" });
       setIsAuthenticated(true);
     }).catch(() => {
       if (active) {
@@ -64,7 +64,7 @@ export const AuthProvider = ({ children }) => {
         localStorage.removeItem("token");
         setToken(null);
         const profile = await axios.get("/api/auth/profile");
-        setUser(profile.data);
+        setUser({ ...profile.data, inventoryOnly: profile.headers["x-mayyam-access"] === "inventory" });
       }
       setIsAuthenticated(true);
       return true;

@@ -27,7 +27,7 @@ async fn cost_anomaly_alerts_contract() {
     let db = Database::connect("sqlite::memory:?cache=shared")
         .await
         .expect("connect sqlite");
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Sqlite,
         r#"
         CREATE TABLE aws_cost_anomalies (
@@ -52,7 +52,7 @@ async fn cost_anomaly_alerts_contract() {
     ))
     .await
     .expect("create aws_cost_anomalies");
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Sqlite,
         r#"
         CREATE TABLE aws_cost_insights (
@@ -195,7 +195,7 @@ async fn insert_cost_anomaly(
         now,
         now,
     );
-    db.execute(Statement::from_string(DbBackend::Sqlite, statement))
+    db.execute_raw(Statement::from_string(DbBackend::Sqlite, statement))
         .await
         .expect("insert anomaly");
 }
@@ -230,7 +230,7 @@ async fn insert_cost_insight(
         confidence_sql,
         now,
     );
-    db.execute(Statement::from_string(DbBackend::Sqlite, statement))
+    db.execute_raw(Statement::from_string(DbBackend::Sqlite, statement))
         .await
         .expect("insert insight");
 }

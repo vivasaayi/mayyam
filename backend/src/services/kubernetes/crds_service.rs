@@ -105,7 +105,7 @@ fn convert_kube_crd_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -206,7 +206,7 @@ fn convert_dynamic_custom_resource_to_inventory(
             .metadata
             .deletion_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         spec_keys: object_keys(&spec),
         status_keys: object_keys(&status),
         sensitive_field_paths: sensitive_field_paths(&spec, &status),
@@ -214,7 +214,7 @@ fn convert_dynamic_custom_resource_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -536,7 +536,7 @@ mod tests {
                 name: Some("widgets.example.com".to_string()),
                 labels: Some(map(&[("team", "platform")])),
                 annotations: Some(map(&[("cost-center", "cc-42")])),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             spec: CustomResourceDefinitionSpec {
@@ -721,8 +721,8 @@ mod tests {
         custom_resource.metadata.annotations = Some(map(&[("cost-center", "cc-42")]));
         custom_resource.metadata.finalizers =
             Some(vec!["cleanup.example.com/finalizer".to_string()]);
-        custom_resource.metadata.creation_timestamp = Some(Time(created_at));
-        custom_resource.metadata.deletion_timestamp = Some(Time(deleted_at));
+        custom_resource.metadata.creation_timestamp = Some(Time(crate::services::kubernetes::fixture_time(created_at)));
+        custom_resource.metadata.deletion_timestamp = Some(Time(crate::services::kubernetes::fixture_time(deleted_at)));
 
         let item = convert_dynamic_custom_resource_to_inventory(
             custom_resource,

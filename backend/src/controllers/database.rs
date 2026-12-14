@@ -3927,7 +3927,7 @@ async fn pg_stat_activity_item_from_connection(
     owner: Option<String>,
 ) -> Result<PgStatActivityInventoryItem, AppError> {
     let row = conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             WITH activity AS (
@@ -3985,7 +3985,7 @@ async fn pg_stat_statements_item_from_connection(
     owner: Option<String>,
 ) -> Result<PgStatStatementsInventoryItem, AppError> {
     let extension_row = conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4021,7 +4021,7 @@ async fn pg_stat_statements_item_from_connection(
     }
 
     let row = match conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4130,7 +4130,7 @@ async fn pg_stat_database_items_from_connection(
     owner: Option<String>,
 ) -> Result<Vec<PgStatDatabaseInventoryItem>, AppError> {
     let row = match conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4271,7 +4271,7 @@ async fn pg_stat_io_items_from_connection(
     owner: Option<String>,
 ) -> Result<Vec<PgStatIoInventoryItem>, AppError> {
     let availability = match conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4322,7 +4322,7 @@ async fn pg_stat_io_items_from_connection(
     }
 
     let rows = match conn
-        .query_all(Statement::from_string(
+        .query_all_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4477,7 +4477,7 @@ async fn pg_stat_wal_items_from_connection(
     owner: Option<String>,
 ) -> Result<Vec<PgStatWalInventoryItem>, AppError> {
     let availability = match conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4528,7 +4528,7 @@ async fn pg_stat_wal_items_from_connection(
     }
 
     let row = match conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             SELECT
@@ -4653,7 +4653,7 @@ async fn pg_locks_items_from_connection(
     owner: Option<String>,
 ) -> Result<Vec<PgLocksInventoryItem>, AppError> {
     let row = match conn
-        .query_one(Statement::from_string(
+        .query_one_raw(Statement::from_string(
             DbBackend::Postgres,
             r#"
             WITH lock_summary AS (
@@ -4887,7 +4887,13 @@ pub async fn list_connections(
     _claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
     let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
-    let connections = db_repo.find_all().await?;
+    let mut connections = db_repo.find_all().await?;
+    if crate::middleware::session::managed() && crate::middleware::session::secure() {
+        connections.retain(|item| item.created_by.to_string() == _claims.sub);
+        for item in &mut connections {
+            item.username = None;
+        }
+    }
 
     Ok(HttpResponse::Ok().json(connections))
 }

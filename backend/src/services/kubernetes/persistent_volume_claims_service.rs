@@ -104,7 +104,7 @@ fn convert_kube_persistent_volume_claim_to_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -196,7 +196,7 @@ impl PersistentVolumeClaimsService {
             let age = pvc.metadata.creation_timestamp.as_ref().map_or_else(
                 || "Unknown".to_string(),
                 |ts| {
-                    let creation_time = ts.0;
+                    let creation_time = crate::services::kubernetes::utc_time(ts.0);
                     let duration = Utc::now().signed_duration_since(creation_time);
                     if duration.num_days() > 0 {
                         format!("{}d", duration.num_days())
@@ -291,7 +291,7 @@ mod tests {
     use chrono::TimeZone;
     use k8s_openapi::api::core::v1::{
         PersistentVolumeClaimCondition, PersistentVolumeClaimSpec, PersistentVolumeClaimStatus,
-        ResourceRequirements,
+        VolumeResourceRequirements,
     };
     use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Time};
 
@@ -319,12 +319,12 @@ mod tests {
                 namespace: Some("apps".to_string()),
                 labels: Some(map(&[("team", "storage")])),
                 annotations: Some(map(&[("cost-center", "cc-42")])),
-                creation_timestamp: Some(Time(created_at)),
+                creation_timestamp: Some(Time(crate::services::kubernetes::fixture_time(created_at))),
                 ..Default::default()
             },
             spec: Some(PersistentVolumeClaimSpec {
                 access_modes: Some(vec!["ReadWriteOnce".to_string()]),
-                resources: Some(ResourceRequirements {
+                resources: Some(VolumeResourceRequirements {
                     requests: Some(quantities(&[("storage", "100Gi")])),
                     ..Default::default()
                 }),

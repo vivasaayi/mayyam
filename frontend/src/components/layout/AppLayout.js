@@ -75,7 +75,7 @@ const AppLayout = () => {
       >
         <CSidebarBrand className="d-md-down-none">
           <div className="text-decoration-none text-white fw-bold">
-            Mayyam
+            NaduMayyam
           </div>
         </CSidebarBrand>
         <CSidebarNav onClick={event => {
@@ -178,7 +178,7 @@ const AppLayout = () => {
                 aria-expanded={sidebarVisible}
                 onClick={() => setSidebarVisible(visible => !visible)}
               />
-              <span className="ms-2 fs-4">Mayyam</span>
+              <span className="ms-2 fs-4">NaduMayyam</span>
             </CHeaderBrand>
             <CHeaderNav>
               {user && (

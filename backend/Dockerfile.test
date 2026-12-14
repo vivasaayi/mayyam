@@ -20,6 +20,7 @@ RUN if ! command -v cargo-nextest >/dev/null 2>&1; then cargo install cargo2juni
 
 # Compose mounts the workspace and its persistent target directory here.
 # Compile once at test time with the requested features.
+COPY compat ./compat/
 COPY Cargo.toml Cargo.lock rust-toolchain.toml config*.yml ./
 COPY .cargo ./.cargo
 COPY .config ./.config

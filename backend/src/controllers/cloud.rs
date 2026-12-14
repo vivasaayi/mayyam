@@ -541,7 +541,18 @@ pub async fn search_cloud_resources(
     _claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
     let params = query.into_inner();
-    let resources = repo.search(&params).await?;
+    let size = params.page_size.unwrap_or(10);
+    if !(1..=100).contains(&size) || params.page.unwrap_or(0) > 100_000 {
+        return Err(AppError::BadRequest("Invalid inventory page or page size".into()));
+    }
+    let mut resources = repo.search(&params).await?;
+    if crate::middleware::session::managed() && crate::middleware::session::secure() {
+        // Raw provider responses and arbitrary tags can contain sensitive data.
+        for resource in &mut resources.resources {
+            resource.resource_data = serde_json::json!({});
+            resource.tags = serde_json::json!({});
+        }
+    }
     Ok(HttpResponse::Ok().json(resources))
 }
 

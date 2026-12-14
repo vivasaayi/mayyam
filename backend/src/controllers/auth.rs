@@ -39,7 +39,7 @@ impl AuthController {
     pub(crate) async fn operator_login(
         &self,
         login: LoginUserDto,
-    ) -> Result<actix_web::cookie::Cookie<'static>, AppError> {
+    ) -> Result<actix_web::cookie_0_18::Cookie<'static>, AppError> {
         use crate::middleware::session;
         self.user_service
             .authenticate_user(&login)

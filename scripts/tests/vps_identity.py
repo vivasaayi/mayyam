@@ -1,0 +1,107 @@
+import base64, json, subprocess, sys, time, uuid
+from pathlib import Path
+
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+def assertion(**updates):
+    now = int(time.time())
+    claims = dict(sub='operator', aud='mayyam-staging', iss='https://issuer.invalid',
+                  amr=['mfa'], iat=now, exp=now+90)
+    claims.update(updates)
+    encoded = '.'.join(b64(json.dumps(part).encode()) for part in [{'alg':'RS256'}, claims])
+    signature = subprocess.check_output(['openssl','dgst','-sha256','-sign',sys.argv[3]],input=encoded.encode())
+    return encoded+'.'+b64(signature)
+
+def request(path, status, identity=None, cookie=None, data=None, origin='https://staging.invalid', host='staging.invalid'):
+    # Synthetic tokens stay off the process command line.
+    config = ['header = "Content-Type: application/json"', f'header = "Host: {host}"',
+              f'header = "Origin: {origin}"']
+    if identity:
+        config.append(f'header = "X-Mayyam-Identity: {identity}"')
+    if cookie:
+        config.append(f'header = "Cookie: {cookie}"')
+    if data:
+        config.append('data = '+json.dumps(json.dumps(data)))
+    result = subprocess.check_output(['docker','exec','-i',sys.argv[2],'curl','-sS','--config','-',
+        '-D','-','-o','/dev/null','http://127.0.0.1:8080'+path],input='\n'.join(config)+'\n',text=True)
+    lines=result.splitlines()
+    assert int(lines[0].split()[1]) == status, (path,status,lines[0])
+    return [line.split(': ',1)[1] for line in lines if line.lower().startswith('set-cookie: ')]
+
+login = dict(username="admin",password=Path(sys.argv[1]).read_text().strip())
+if sys.argv[5:] == ['missing-policy']:
+    request('/api/auth/login',403,assertion(),data=login)
+    print('Missing gateway policy denied login with a signed identity and valid owner password.')
+    sys.exit(0)
+for token in [None, 'invalid', assertion(sub='other'), assertion(iss='https://unexpected.invalid'),
+              assertion(aud='mayyam-production'), assertion(amr=['pwd']), assertion(exp=1)]:
+    request('/api/auth/login',403,token,data=login)
+identity=assertion()
+body, signature = identity.rsplit('.', 1)
+modified = ('A' if signature[0] != 'A' else 'B') + signature[1:]
+request('/api/auth/profile',403,body + '.' + modified)
+request('/api/auth/profile',403,identity,host='other.invalid')
+request('/api/auth/profile',403,assertion(iat=int(time.time())+30))
+request('/api/auth/profile',403,assertion(exp=int(time.time())+300))
+request('/api/auth/login',403,identity,data=login,origin='http://staging.invalid')
+cookies=request('/api/auth/login',200,identity,data=login)
+assert len(cookies)==1 and cookies[0].startswith('__Host-mayyam=')
+cookie,*attrs=cookies[0].split('; ')
+attrs={a.lower() for a in attrs}
+assert {'httponly','secure','samesite=strict','path=/'} <= attrs
+assert not any(a.startswith('domain=') for a in attrs)
+request('/api/auth/profile',403,None,cookie)
+request('/api/auth/profile',403,assertion(sub='other'),cookie)
+request('/api/auth/profile',200,identity,cookie)
+request('/api/databases',200,identity,cookie)
+request('/api/cloud/resources?page_size=0',400,identity,cookie)
+request('/api/cloud/resources?page_size=101',400,identity,cookie)
+request('/api/cloud/resources?page_size=10',200,identity,cookie)
+request('/api/databases/00000000-0000-0000-0000-000000000001',403,identity,cookie)
+request('/api/graphql/playground',403,identity,cookie)
+request('/api/databases',403,identity,cookie,data={'name':'denied'})
+def sql(statement):
+    subprocess.run(['docker','exec','-i',sys.argv[4],'psql','-Xq','-v','ON_ERROR_STOP=1',
+                    '-U','mayyam','-d','mayyam'],input=statement,text=True,check=True)
+
+def inventory(path):
+    raw = subprocess.check_output(['docker','exec','-i',sys.argv[2],'curl','-fsS','--config','-',
+        'http://127.0.0.1:8080'+path], input='\n'.join([
+            'header = "Host: staging.invalid"', f'header = "X-Mayyam-Identity: {identity}"',
+            f'header = "Cookie: {cookie}"'])+'\n', text=True)
+    assert 'private-marker' not in raw
+    return json.loads(raw)
+
+other, own, hidden, resource = (str(uuid.uuid4()) for _ in range(4))
+try:
+    sql(f"""
+    BEGIN;
+    INSERT INTO users(id,username,email,password_hash,active,created_at,updated_at)
+    VALUES ('{other}','{other}','{other}@example.invalid','disabled',false,now(),now());
+    INSERT INTO database_connections(id,name,connection_type,host,port,username,password_encrypted,created_by,created_at,updated_at)
+    VALUES ('{own}','{own}','postgres','example.invalid',5432,'private-marker','private-marker',
+            '00000000-0000-0000-0000-000000000001',now(),now()),
+           ('{hidden}','{hidden}','postgres','example.invalid',5432,NULL,NULL,'{other}',now(),now());
+    INSERT INTO cloud_resources(id,sync_id,provider,account_id,region,resource_type,resource_id,tags,resource_data,created_at,updated_at,last_refreshed)
+    VALUES ('{resource}','{resource}','fixture','test','local','fixture','{resource}',
+            '{{"key":"private-marker"}}','{{"key":"private-marker"}}',now(),now(),now());
+    COMMIT;
+    """)
+    ids = {row['id'] for row in inventory('/api/databases')}
+    assert own in ids and hidden not in ids
+    rows = inventory('/api/cloud/resources?sync_id='+resource)['resources']
+    assert len(rows)==1 and rows[0]['id']==resource
+    logs = subprocess.check_output(['docker','logs',sys.argv[2]],stderr=subprocess.STDOUT)
+    for value in (identity, cookie, login['password'], 'private-marker'):
+        assert value.encode() not in logs, 'Sensitive data detected in application logs'
+finally:
+    sql(f"""
+    DELETE FROM database_connections WHERE id IN ('{own}','{hidden}');
+    DELETE FROM cloud_resources WHERE id='{resource}';
+    DELETE FROM users WHERE id='{other}';
+    """)
+
+request('/api/auth/logout',204,identity,cookie,data={ 'logout':True })
+request('/api/auth/profile',401,identity,cookie)
+print('VPS identity, MFA, origin, secure cookie, write denial and revocation passed locally.')

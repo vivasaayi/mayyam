@@ -194,7 +194,7 @@ pub async fn test_database_connection(
         "mysql" => {
             use sea_orm::{ConnectionTrait, DbBackend, Statement};
             let _result = conn
-                .execute(Statement::from_string(
+                .execute_raw(Statement::from_string(
                     DbBackend::MySql,
                     "SELECT 1".to_string(),
                 ))
@@ -204,7 +204,7 @@ pub async fn test_database_connection(
         "postgres" | "postgresql" => {
             use sea_orm::{ConnectionTrait, DbBackend, Statement};
             let _result = conn
-                .execute(Statement::from_string(
+                .execute_raw(Statement::from_string(
                     DbBackend::Postgres,
                     "SELECT 1".to_string(),
                 ))
@@ -244,7 +244,7 @@ pub async fn ensure_llm_providers_table(db: &DatabaseConnection) -> Result<(), D
         )
     "#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_table_sql.to_string(),
     ))
@@ -258,17 +258,17 @@ pub async fn ensure_llm_providers_table(db: &DatabaseConnection) -> Result<(), D
     let create_idx_enabled =
         r#"CREATE INDEX IF NOT EXISTS idx_llm_providers_enabled ON llm_providers(enabled)"#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_name.to_string(),
     ))
     .await?;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_type.to_string(),
     ))
     .await?;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_enabled.to_string(),
     ))
@@ -291,7 +291,7 @@ pub async fn ensure_aws_resources_table(db: &DatabaseConnection) -> Result<(), D
             END IF;
         END $$;
     "#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         add_sync_id.to_string(),
     ))
@@ -309,7 +309,7 @@ pub async fn ensure_aws_resources_table(db: &DatabaseConnection) -> Result<(), D
             END IF;
         END $$;
     "#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         drop_unique_arn.to_string(),
     ))
@@ -318,7 +318,7 @@ pub async fn ensure_aws_resources_table(db: &DatabaseConnection) -> Result<(), D
     // Create index on sync_id
     let idx_sync =
         r#"CREATE INDEX IF NOT EXISTS idx_aws_resources_sync_id ON aws_resources(sync_id)"#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         idx_sync.to_string(),
     ))
@@ -338,7 +338,7 @@ pub async fn ensure_aws_resources_table(db: &DatabaseConnection) -> Result<(), D
             END IF;
         END $$;
     "#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         add_unique.to_string(),
     ))
@@ -358,7 +358,7 @@ pub async fn ensure_aws_resources_table(db: &DatabaseConnection) -> Result<(), D
             END IF;
         END $$;
     "#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         add_unique2.to_string(),
     ))
@@ -366,7 +366,7 @@ pub async fn ensure_aws_resources_table(db: &DatabaseConnection) -> Result<(), D
 
     // Helpful composite index for queries by type and sync
     let add_idx = r#"CREATE INDEX IF NOT EXISTS idx_aws_resources_type_sync ON aws_resources(resource_type, sync_id)"#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         add_idx.to_string(),
     ))
@@ -392,7 +392,7 @@ pub async fn ensure_llm_provider_models_table(db: &DatabaseConnection) -> Result
         )
     "#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_table_sql.to_string(),
     ))
@@ -402,12 +402,12 @@ pub async fn ensure_llm_provider_models_table(db: &DatabaseConnection) -> Result
     let create_idx_provider = r#"CREATE INDEX IF NOT EXISTS idx_llm_provider_models_provider ON llm_provider_models(provider_id)"#;
     let create_idx_enabled = r#"CREATE INDEX IF NOT EXISTS idx_llm_provider_models_enabled ON llm_provider_models(enabled)"#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_provider.to_string(),
     ))
     .await?;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_enabled.to_string(),
     ))
@@ -440,7 +440,7 @@ pub async fn ensure_sync_runs_table(db: &DatabaseConnection) -> Result<(), DbErr
         )
     "#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_table_sql.to_string(),
     ))
@@ -450,12 +450,12 @@ pub async fn ensure_sync_runs_table(db: &DatabaseConnection) -> Result<(), DbErr
         r#"CREATE INDEX IF NOT EXISTS idx_sync_runs_created_at ON sync_runs (created_at DESC)"#;
     let create_idx_status =
         r#"CREATE INDEX IF NOT EXISTS idx_sync_runs_status ON sync_runs (status)"#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_created.to_string(),
     ))
     .await?;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_status.to_string(),
     ))
@@ -471,7 +471,7 @@ pub async fn ensure_sync_runs_table(db: &DatabaseConnection) -> Result<(), DbErr
         END;
         $$ LANGUAGE plpgsql;
     "#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_fn.to_string(),
     ))
@@ -484,12 +484,12 @@ pub async fn ensure_sync_runs_table(db: &DatabaseConnection) -> Result<(), DbErr
         FOR EACH ROW
         EXECUTE PROCEDURE set_updated_at();
     "#;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         drop_trigger.to_string(),
     ))
     .await?;
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_trigger.to_string(),
     ))
@@ -524,7 +524,7 @@ pub async fn ensure_aws_accounts_table(db: &DatabaseConnection) -> Result<(), Db
         )
     "#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_table_sql.to_string(),
     ))
@@ -572,7 +572,7 @@ pub async fn ensure_aws_accounts_table(db: &DatabaseConnection) -> Result<(), Db
         END $$;
     "#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         add_columns_sql.to_string(),
     ))
@@ -582,7 +582,7 @@ pub async fn ensure_aws_accounts_table(db: &DatabaseConnection) -> Result<(), Db
     let create_idx_account_id =
         r#"CREATE INDEX IF NOT EXISTS aws_accounts_account_id_idx ON aws_accounts(account_id)"#;
 
-    db.execute(Statement::from_string(
+    db.execute_raw(Statement::from_string(
         DbBackend::Postgres,
         create_idx_account_id.to_string(),
     ))

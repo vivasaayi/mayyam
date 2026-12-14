@@ -38,7 +38,7 @@ impl TestDb {
         let connection = Database::connect(options).await?;
         let backend = connection.get_database_backend();
         let accounts = Schema::new(backend).create_table_from_entity(aws_account::Entity);
-        connection.execute(backend.build(&accounts)).await?;
+        connection.execute_raw(backend.build(&accounts)).await?;
 
         Ok(Self {
             connection,

@@ -19,7 +19,7 @@ import { credentials } from '../utils/session';
 test('protected pages require sign-in', async ({ page }) => {
   await page.goto('/cost-analytics');
   await expect(page).toHaveURL('/login');
-  await expect(page).toHaveTitle(/Mayyam/);
+  await expect(page).toHaveTitle('NaduMayyam');
 });
 
 test('login requires both fields', async ({ page }) => {

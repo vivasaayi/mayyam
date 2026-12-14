@@ -50,7 +50,7 @@ pub async fn collect_inventory(
     let inventory = postgres_schema_inventory::collect(&target).await?;
     let snapshot =
         serde_json::to_value(&inventory).map_err(|e| AppError::Internal(e.to_string()))?;
-    db.execute(Statement::from_sql_and_values(DbBackend::Postgres,
+    db.execute_raw(Statement::from_sql_and_values(DbBackend::Postgres,
         "INSERT INTO database_inventory_snapshots (connection_id, collected_at, snapshot) VALUES ($1, $2, $3) ON CONFLICT (connection_id) DO UPDATE SET collected_at = EXCLUDED.collected_at, snapshot = EXCLUDED.snapshot",
         vec![id.into(), inventory.collected_at.into(), snapshot.clone().into()],
     )).await.map_err(AppError::Database)?;
@@ -66,7 +66,7 @@ pub async fn get_inventory(
     let id = path.into_inner();
     authorized_connection(id, db.get_ref(), config.get_ref(), &claims).await?;
     let row = db
-        .query_one(Statement::from_sql_and_values(
+        .query_one_raw(Statement::from_sql_and_values(
             DbBackend::Postgres,
             "SELECT snapshot FROM database_inventory_snapshots WHERE connection_id = $1",
             vec![id.into()],

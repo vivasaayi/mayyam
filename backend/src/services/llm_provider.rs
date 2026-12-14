@@ -256,7 +256,7 @@ mod tests {
 
         connection
             .as_ref()
-            .execute(Statement::from_string(
+            .execute_raw(Statement::from_string(
                 DatabaseBackend::Sqlite,
                 r#"
                 CREATE TABLE IF NOT EXISTS llm_providers (

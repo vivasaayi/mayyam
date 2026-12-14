@@ -17,7 +17,7 @@ import { test, expect, followSidebarLink } from '../utils/session';
 
 test('dashboard shows the signed-in application', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveTitle(/Mayyam/);
+  await expect(page).toHaveTitle('NaduMayyam');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Logout/ })).toBeVisible();
 });

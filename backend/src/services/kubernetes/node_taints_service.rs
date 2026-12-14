@@ -84,7 +84,7 @@ fn convert_node_to_taint_inventory(
         .metadata
         .creation_timestamp
         .as_ref()
-        .map(|timestamp| timestamp.0);
+        .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0));
     let node_name = node.name_any();
 
     taints
@@ -125,7 +125,7 @@ fn convert_taint_to_inventory(
         taint_key: taint.key.clone(),
         taint_value: taint.value.clone(),
         effect: taint.effect.clone(),
-        time_added: taint.time_added.as_ref().map(|timestamp| timestamp.0),
+        time_added: taint.time_added.as_ref().map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         node_ready_status: ready_status.map(str::to_string),
         node_unschedulable,
         roles: roles.to_vec(),
@@ -206,7 +206,7 @@ mod tests {
                         key: "dedicated".to_string(),
                         value: Some("gpu".to_string()),
                         effect: "NoSchedule".to_string(),
-                        time_added: Some(Time(collected_at)),
+                        time_added: Some(Time(crate::services::kubernetes::fixture_time(collected_at))),
                     },
                     Taint {
                         key: "node.kubernetes.io/unreachable".to_string(),

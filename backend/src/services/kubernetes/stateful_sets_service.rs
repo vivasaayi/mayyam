@@ -121,7 +121,7 @@ fn convert_kube_statefulset_to_statefulset_inventory(
         cluster_id: cluster_id.to_string(),
         namespace,
         name: statefulset.name_any(),
-        service_name: spec.map(|spec| spec.service_name.clone()),
+        service_name: spec.and_then(|spec| spec.service_name.clone()),
         desired_replicas: spec.and_then(|spec| spec.replicas).unwrap_or(0),
         current_replicas: status
             .and_then(|status| status.current_replicas)
@@ -166,7 +166,7 @@ fn convert_kube_statefulset_to_statefulset_inventory(
             .metadata
             .creation_timestamp
             .as_ref()
-            .map(|timestamp| timestamp.0),
+            .map(|timestamp| crate::services::kubernetes::utc_time(timestamp.0)),
         collected_at,
     }
 }
@@ -236,7 +236,7 @@ impl StatefulSetsService {
             let age = sts.metadata.creation_timestamp.as_ref().map_or_else(
                 || "Unknown".to_string(),
                 |ts| {
-                    let creation_time = ts.0;
+                    let creation_time = crate::services::kubernetes::utc_time(ts.0);
                     let duration = Utc::now().signed_duration_since(creation_time);
                     if duration.num_days() > 0 {
                         format!("{}d", duration.num_days())

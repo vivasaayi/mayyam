@@ -128,7 +128,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let summary_row = conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 SUMMARY_SQL.to_string(),
             ))
@@ -180,7 +180,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let rows = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 SLOW_QUERIES_SQL.to_string(),
             ))
@@ -231,7 +231,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let rows = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 FREQUENT_QUERIES_SQL.to_string(),
             ))
@@ -290,7 +290,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let status_row = conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 STATUS_SQL.to_string(),
             ))
@@ -356,7 +356,7 @@ impl MySqlAnalyticsService {
         "#;
 
         match conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 BLOCKED_SQL.to_string(),
             ))
@@ -397,7 +397,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let rows = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 TABLE_STATS_SQL.to_string(),
             ))
@@ -465,7 +465,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let rows = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 INDEX_STATS_SQL.to_string(),
             ))
@@ -589,7 +589,7 @@ impl MySqlAnalyticsService {
         "#;
 
         if let Ok(rows) = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 LONG_RUNNING_SQL.to_string(),
             ))
@@ -714,7 +714,7 @@ impl MySqlAnalyticsService {
         "#;
 
         if let Ok(rows) = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 WEAK_USERS_SQL.to_string(),
             ))
@@ -752,7 +752,7 @@ impl MySqlAnalyticsService {
         "#;
 
         if let Ok(Some(row)) = conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 LOCAL_INFILE_SQL.to_string(),
             ))
@@ -797,7 +797,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let rows = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 VARIABLES_SQL.to_string(),
             ))
@@ -878,7 +878,7 @@ impl MySqlAnalyticsService {
         {
             if max_connections > 0 {
                 if let Ok(Some(status_row)) = conn
-                    .query_one(Statement::from_string(
+                    .query_one_raw(Statement::from_string(
                         DbBackend::MySql,
                         "SELECT (
                             SUM(CASE WHEN VARIABLE_NAME = 'Threads_connected' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END)
@@ -940,7 +940,7 @@ impl MySqlAnalyticsService {
 
         // Execute the query
         let result = conn
-            .query_all(Statement::from_string(DbBackend::MySql, query.to_string()))
+            .query_all_raw(Statement::from_string(DbBackend::MySql, query.to_string()))
             .await
             .map_err(AppError::Database)?;
 
@@ -1298,7 +1298,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let storage_row = conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 STORAGE_SQL.to_string(),
             ))
@@ -1333,7 +1333,7 @@ impl MySqlAnalyticsService {
 
         let mut top_tables = HashMap::new();
         if let Ok(rows) = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 TOP_TABLES_SQL.to_string(),
             ))
@@ -1382,7 +1382,7 @@ impl MySqlAnalyticsService {
         "#;
 
         let compute_row = conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 COMPUTE_SQL.to_string(),
             ))
@@ -1391,7 +1391,7 @@ impl MySqlAnalyticsService {
             .ok_or_else(|| AppError::Internal("Unable to retrieve compute metrics".to_string()))?;
 
         let memory_row = conn
-            .query_one(Statement::from_string(
+            .query_one_raw(Statement::from_string(
                 DbBackend::MySql,
                 MEMORY_SQL.to_string(),
             ))
@@ -1453,7 +1453,7 @@ impl MySqlAnalyticsService {
         "#;
 
         if let Ok(rows) = conn
-            .query_all(Statement::from_string(
+            .query_all_raw(Statement::from_string(
                 DbBackend::MySql,
                 FRAGMENTED_TABLES_SQL.to_string(),
             ))

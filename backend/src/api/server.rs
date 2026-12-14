@@ -353,7 +353,7 @@ pub async fn run_server(host: String, port: u16, config: Config) -> Result<(), B
 
         App::new()
             .wrap(cors)
-            .wrap(Logger::default())
+            .wrap(Logger::new("%m %s %Dms"))
             .wrap(AuthMiddleware::new(&config))
             // Global JSON config: limit large payloads (256KB)
             .app_data(web::JsonConfig::default().limit(256 * 1024))
@@ -522,7 +522,7 @@ async fn health_check(
 ) -> impl Responder {
     // Check primary Postgres DB
     match db
-        .execute(Statement::from_string(
+        .execute_raw(Statement::from_string(
             DbBackend::Postgres,
             "SELECT 1".to_string(),
         ))
@@ -540,7 +540,7 @@ async fn health_check(
         match crate::utils::database::connect_to_specific_mysql(mysql_cfg).await {
             Ok(conn) => {
                 if let Err(e) = conn
-                    .execute(Statement::from_string(
+                    .execute_raw(Statement::from_string(
                         DbBackend::MySql,
                         "SELECT 1".to_string(),
                     ))

@@ -31,7 +31,7 @@ impl DatabaseConnectionExt for DatabaseConnection {
         // In a real world scenario, you would use the actual SeaORM API to execute the query
 
         // We're ignoring the result since this is a mock
-        let _ = self.execute(stmt.clone()).await?;
+        let _ = self.execute_raw(stmt.clone()).await?;
 
         // Create a mock row - this is just for demonstration
         Ok(QueryRow { is_mock: true })
@@ -40,7 +40,7 @@ impl DatabaseConnectionExt for DatabaseConnection {
     async fn query_all(&self, stmt: Statement) -> Result<Vec<QueryRow>, DbErr> {
         // This is a mock implementation
         // We're ignoring the result since this is a mock
-        let _ = self.execute(stmt.clone()).await?;
+        let _ = self.execute_raw(stmt.clone()).await?;
 
         // Return a vector with a single mock row - in reality you'd extract multiple rows
         Ok(vec![QueryRow { is_mock: true }])
