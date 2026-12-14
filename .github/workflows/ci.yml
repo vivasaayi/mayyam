@@ -145,28 +145,32 @@ jobs:
           npx playwright install --with-deps
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3.12.0
-      - name: Build backend base image for E2E
+      - name: Reuse the integration toolchain for E2E
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile.base
+          target: tools
           load: true
           tags: mayyam-backend-base:latest
-          cache-from: type=gha,scope=mayyam-backend-base
-          cache-to: type=gha,mode=max,scope=mayyam-backend-base
-      - name: Start integration compose stack (frontend + backend)
+          cache-from: type=gha,scope=mayyam-integration-tools
+      - name: Start the API and wait for its dependencies
         env:
-          BACKEND_BASE_IMAGE: mayyam-backend-base:latest
+          BACKEND_START_PERIOD: 45m
         run: |
           docker buildx use default
-          docker compose --profile dev --profile test up -d backend-uat frontend-uat
+          export MAYYAM_TEST_CONFIG="${RUNNER_TEMP}/compose.yml"
+          bash scripts/compose-config.sh > "$MAYYAM_TEST_CONFIG"
+          docker compose -f docker-compose.local.yml up -d --build --wait --wait-timeout 3000 backend
       - name: Run Playwright tests
         env:
-          API_URL: http://localhost:8080
+          # Playwright starts the React dev server on port 3000.
+          API_URL: http://localhost:8085
+          REACT_APP_API_URL: http://localhost:8085
+          API_PROXY_TARGET: http://localhost:8085
         run: |
-          mkdir -p frontend/playwright-report
           cd frontend
-          CI=true npm run test:e2e -- --reporter=list
+          CI=true npm run test:e2e
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4

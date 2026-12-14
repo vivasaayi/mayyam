@@ -6,12 +6,19 @@ echo "Starting integration tests using docker-compose.local.yml"
 # Keep helper scripts on the same stack and isolate its disposable volumes.
 export COMPOSE_FILE=docker-compose.local.yml
 export COMPOSE_PROJECT_NAME="mayyam-integration-$$"
+export MAYYAM_TEST_CONFIG
+MAYYAM_TEST_CONFIG=$(mktemp)
 
 cleanup() {
+    local status=$?
     docker compose logs --no-color > docker-compose.integration.log || true
-    docker compose --profile test down --volumes --rmi local --remove-orphans
+    docker compose --profile test down --volumes --rmi local --remove-orphans || status=1
+    rm -f "$MAYYAM_TEST_CONFIG"
+    exit "$status"
 }
 trap cleanup EXIT
+bash scripts/compose-config.sh > "$MAYYAM_TEST_CONFIG"
+rm -f backend/test-results/junit.xml
 
 # Build and start testing dependencies
 docker compose up --build -d postgres mysql zookeeper kafka localstack backend
@@ -41,9 +48,10 @@ if [ -f backend/test-results/junit.xml ]; then
 	echo "Found junit report at backend/test-results/junit.xml"
 	chmod +r backend/test-results/junit.xml || true
 	echo "Summarizing junit results:"
-	./scripts/parse-junit.sh backend/test-results/junit.xml || true
+	./scripts/parse-junit.sh backend/test-results/junit.xml || RC=1
 else
-	echo "No junit xml found at backend/test-results/junit.xml"
+	echo "No junit xml found at backend/test-results/junit.xml" >&2
+	if [ "$RC" -eq 0 ]; then RC=1; fi
 fi
 
 exit $RC

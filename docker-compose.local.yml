@@ -98,11 +98,13 @@ services:
       MYSQL_URL: mysql://mayyam_user:mayyam_password@mysql:3306/mayyam_db
       KAFKA_BROKERS: kafka:29092
       AWS_ENDPOINT: http://localstack:4566
+      AWS_ENDPOINT_URL: http://localstack:4566
       AWS_REGION: us-east-1
     ports:
       - "8085:8085"
     volumes:
       - ./backend:/usr/src/app
+      - ${MAYYAM_TEST_CONFIG:-./backend/config.yml}:/usr/src/app/config.yml:ro
       - backend_target:/usr/src/app/target
       - cargo_registry:/usr/local/cargo/registry
       - cargo_git:/usr/local/cargo/git
@@ -150,6 +152,11 @@ services:
       MYSQL_URL: mysql://mayyam_user:mayyam_password@mysql:3306/mayyam_db
       KAFKA_BROKERS: kafka:29092
       AWS_ENDPOINT: http://localstack:4566
+      AWS_ENDPOINT_URL: http://localstack:4566
+      # LocalStack fixtures only. Never inherit the host's AWS credentials.
+      AWS_ACCOUNT_ID: "000000000000"
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
       AWS_REGION: us-east-1
       API_URL: http://backend:8085
       TEST_API_BASE_URL: http://backend:8085
@@ -163,6 +170,7 @@ services:
     volumes:
       - ./backend:/usr/src/app
       - backend_target:/usr/src/app/target
+      - ./backend/test-results:/usr/src/app/target/nextest/ci/test-results
       - cargo_registry:/usr/local/cargo/registry
       - cargo_git:/usr/local/cargo/git
     working_dir: /usr/src/app
