@@ -28,19 +28,23 @@ const DeploymentsGrid = ({ clusterId, namespace, onShowPods }) => { // Added clu
             return;
         }
 
+        let current = true;
         setLoading(true);
         setError(null); // Reset error state on new fetch
         getDeployments(clusterId, namespace)
             .then(data => { // Assuming data is the array of deployments directly from handleResponse
+                if (!current) return;
                 setDeployments(data || []); // Ensure data is an array
                 setLoading(false);
             })
             .catch(err => {
+                if (!current) return;
                 console.error(`Error fetching deployments for cluster ${clusterId}, namespace ${namespace}:`, err);
                 setError(err.message || 'Failed to fetch deployments');
                 setDeployments([]); // Clear deployments on error
                 setLoading(false);
             });
+        return () => { current = false; };
     }, [clusterId, namespace]); // Re-fetch when clusterId or namespace changes
 
     if (loading) return <p>Loading deployments...</p>;

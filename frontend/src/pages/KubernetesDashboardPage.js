@@ -80,6 +80,7 @@ const KubernetesDashboardPage = () => {
     }, []);
 
     useEffect(() => {
+        let current = true;
         const fetchNamespacesList = async () => {
             if (!selectedClusterId) { // Changed from clusterId to selectedClusterId
                 setNamespaces([]);
@@ -91,9 +92,11 @@ const KubernetesDashboardPage = () => {
             setNamespacesError(null);
             try {
                 const response = await getNamespaces(selectedClusterId); // Changed from clusterId to selectedClusterId
+                if (!current) return;
                 const namespaceList = response.data ? response.data : response;
                 setNamespaces(namespaceList.map(ns => ns.name));
             } catch (error) {
+                if (!current) return;
                 console.error("Failed to fetch namespaces:", error);
                 setNamespacesError(error.message || 'Failed to load namespaces.');
                 setNamespaces([]);
@@ -102,6 +105,7 @@ const KubernetesDashboardPage = () => {
         };
 
         fetchNamespacesList();
+        return () => { current = false; };
     }, [selectedClusterId]); // Changed dependency from clusterId to selectedClusterId
 
     useEffect(() => {

@@ -74,15 +74,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    let gatewayLogout = false;
     if (!token) {
       try {
-        await axios.post("/api/auth/logout", {});
+        const response = await axios.post("/api/auth/logout", {});
+        gatewayLogout = response.headers["x-operator-logout"] === "signed-out";
       } catch (error) {
         if (error.response?.status !== 401) throw error;
       }
     }
     localStorage.removeItem("token");
     delete axios.defaults.headers.common["Authorization"];
+    if (gatewayLogout) {
+      window.location.replace("/_identity/signed-out");
+      return;
+    }
     setUser(null);
     setToken(null);
     setIsAuthenticated(false);
