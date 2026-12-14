@@ -1,3 +1,13 @@
+# LocalStack fixtures only. Never inherit the host's AWS credentials.
+x-localstack-client: &localstack-client
+  AWS_ENDPOINT: http://localstack:4566
+  AWS_ENDPOINT_URL: http://localstack:4566
+  AWS_ACCOUNT_ID: "000000000000"
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_REGION: us-east-1
+
 services:
   postgres:
     image: postgres:14-alpine
@@ -97,9 +107,7 @@ services:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/mayyam
       MYSQL_URL: mysql://mayyam_user:mayyam_password@mysql:3306/mayyam_db
       KAFKA_BROKERS: kafka:29092
-      AWS_ENDPOINT: http://localstack:4566
-      AWS_ENDPOINT_URL: http://localstack:4566
-      AWS_REGION: us-east-1
+      <<: *localstack-client
     ports:
       - "8085:8085"
     volumes:
@@ -151,13 +159,7 @@ services:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/mayyam
       MYSQL_URL: mysql://mayyam_user:mayyam_password@mysql:3306/mayyam_db
       KAFKA_BROKERS: kafka:29092
-      AWS_ENDPOINT: http://localstack:4566
-      AWS_ENDPOINT_URL: http://localstack:4566
-      # LocalStack fixtures only. Never inherit the host's AWS credentials.
-      AWS_ACCOUNT_ID: "000000000000"
-      AWS_ACCESS_KEY_ID: test
-      AWS_SECRET_ACCESS_KEY: test
-      AWS_REGION: us-east-1
+      <<: *localstack-client
       API_URL: http://backend:8085
       TEST_API_BASE_URL: http://backend:8085
       # The stack stands up localstack + kafka, so exercise those suites.

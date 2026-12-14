@@ -46,7 +46,6 @@ echo "Integration tests finished with return code: $RC"
 # If junit results exist, print a short summary
 if [ -f backend/test-results/junit.xml ]; then
 	echo "Found junit report at backend/test-results/junit.xml"
-	chmod +r backend/test-results/junit.xml || true
 	echo "Summarizing junit results:"
 	./scripts/parse-junit.sh backend/test-results/junit.xml || RC=1
 else
