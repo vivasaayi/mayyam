@@ -127,7 +127,8 @@ jobs:
 
   e2e-tests:
     name: E2E (Playwright) tests
-    runs-on: ubuntu-latest
+    # Playwright 1.55 in package-lock.json ships browser dependencies for Noble.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     needs: integration-tests
