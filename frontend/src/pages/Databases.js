@@ -259,6 +259,7 @@ const DatabaseManagement = () => {
       headerName: "Name",
       field: "name",
       flex: 1,
+      minWidth: 100,
       cellRenderer: (params) => (
         <div className="d-flex align-items-center">
           <span className="me-2">{getDatabaseIcon(params.data.connection_type)}</span>
@@ -379,9 +380,9 @@ const DatabaseManagement = () => {
         </CAlert>
       )}
 
-      <div style={{ flex: 1, display: "flex" }}>
+      <div className="d-flex flex-column flex-lg-row flex-grow-1">
         {/* Sidebar - Connection List */}
-        <div style={{ width: "350px", borderRight: "1px solid #dee2e6", backgroundColor: "#f8f9fa" }}>
+        <div className="database-connections">
           <CCard className="h-100 border-0 rounded-0">
             <CCardHeader className="bg-primary text-white">
               <h6 className="mb-0">Database Connections</h6>

@@ -151,13 +151,13 @@ run_local() {
       (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml up -d --build)
       ;;
     down)
-      (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml down --volumes --remove-orphans)
+      (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml --profile test down --remove-orphans)
       ;;
     logs)
-      (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml logs -f)
+      (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml --profile test logs -f)
       ;;
     test)
-      (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml up --build --abort-on-container-exit --exit-code-from integration-tests integration-tests)
+      (cd "$ROOT_DIR" && $compose_cmd -f docker-compose.local.yml --profile test up --build --abort-on-container-exit --exit-code-from integration-tests integration-tests)
       ;;
     *)
       usage

@@ -5,14 +5,22 @@ This directory contains end-to-end (E2E) and component integration tests using P
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 16+
+- Node.js 20+
 - npm or yarn
-- Backend server running on `http://localhost:8080` (configured in playwright.config.ts)
+- A local Mayyam server with a disposable PostgreSQL database and its seed user.
+  The default API URL is `http://localhost:8085`. Set `API_URL` to use a different
+  backend for both the React dev server and the tests. Set `E2E_USERNAME` and
+  `E2E_PASSWORD` together if you changed the local seed account.
+- Kubernetes tests register temporary clusters using the real Mayyam API and
+  delete them at worker teardown. The external Kubernetes API is a test server.
+  If the backend runs in Docker, set `KUBE_FIXTURE_HOST` to a host address
+  reachable from the container, such as the Compose bridge gateway on Linux.
+  Run against a test instance only.
 
 ### Installation
 ```bash
-# Install dependencies (already done)
-npm install
+# From frontend/
+npm ci --legacy-peer-deps
 
 # Install Playwright browsers
 npx playwright install
@@ -80,8 +88,7 @@ tests/
 ### Test Configuration
 - **Retries**: 2 on CI, 0 locally
 - **Traces**: Collected on first retry
-- **Screenshots**: Taken on failures
-- **Videos**: Recorded for debugging
+- Each worker signs in once. Each test gets a fresh browser context.
 
 ## 📝 Writing Tests
 
@@ -95,29 +102,11 @@ test('should load dashboard', async ({ page }) => {
 });
 ```
 
-### Using Page Objects
-```typescript
-import { test } from '@playwright/test';
-import { KubernetesDashboardPage } from '../utils/page-objects';
+### Protected pages
 
-test('should manage clusters', async ({ page }) => {
-  const k8sPage = new KubernetesDashboardPage(page);
-  await k8sPage.selectCluster('production');
-  await k8sPage.selectNamespace('default');
-});
-```
-
-### API Mocking
-```typescript
-import { test } from '@playwright/test';
-import { mockApiResponse } from '../utils/page-objects';
-
-test('should handle API errors', async ({ page }) => {
-  await mockApiResponse(page, '/api/clusters', { error: 'Server error' });
-  await page.goto('/kubernetes-dashboard');
-  await expect(page.locator('text=Error loading clusters')).toBeVisible();
-});
-```
+Import `test` from `../utils/session` for an authenticated browser context, or
+from `../utils/kubernetes` when the test needs two registered clusters.
+Keep login tests on the standard Playwright fixture so they begin signed out.
 
 ## 🎯 Best Practices
 

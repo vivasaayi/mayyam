@@ -40,6 +40,8 @@ bash scripts/bootstrap.sh local test
 bash scripts/bootstrap.sh local down
 ```
 
+`local down` preserves database volumes and Cargo caches between sessions.
+
 This mode runs:
 - PostgreSQL
 - MySQL
@@ -48,7 +50,7 @@ This mode runs:
 - LocalStack
 - Backend dev container
 - Frontend dev container
-- Integration test container
+- Integration test container on demand with `local test`
 
 Access points:
 - Frontend: http://localhost:3000
@@ -57,6 +59,38 @@ Access points:
 - MySQL: localhost:3306
 - Kafka: localhost:9092
 - LocalStack: localhost:4566
+
+#### Inventory development
+
+Run `cargo inventory-test` from `backend/` to test all inventory rules and
+shared scoring without building the server, AWS SDKs or database drivers.
+For a smaller change, choose the matching package.
+
+```bash
+cargo test -p mayyam-aws-inventory ssm_pillar_evaluator
+cargo test -p mayyam-kafka-inventory
+cargo test -p mayyam-mysql-inventory
+cargo test -p mayyam-posture
+```
+
+Use `cargo check --locked` to check the server and all four libraries together.
+
+#### Rust build storage
+
+All five packages share `backend/target`. Run Cargo from `backend/` to use
+the pinned toolchain. Dev and test builds keep line numbers for workspace
+code and omit dependency debug symbols. Release builds have a separate cache.
+
+- Check usage with `du -sh target/debug target/release` for profiles you have built.
+- Preview a targeted cleanup with `cargo clean --workspace --dry-run`.
+  Use `cargo clean --workspace` to discard local package outputs while retaining
+  compiled third-party dependencies.
+- Remove an unused release cache with `cargo clean --release`. To rebuild all
+  debug dependencies from scratch, run `cargo clean --profile dev` followed by
+  `cargo build --locked --bin mayyam`.
+
+Keep the cache between normal edits. Changes to the toolchain, enabled features
+or compiler flags can leave older variants on disk.
 
 #### Distributable Mode
 

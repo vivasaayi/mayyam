@@ -107,12 +107,12 @@ mod aws_account_service_tests {
             session_name: None,
         };
 
-        let result = service.create_account(create_dto).await;
-        assert!(result.is_err());
-
-        if let Err(AppError::Validation(msg)) = result {
-            assert!(msg.contains("credentials"));
-        }
+        let error = service.create_account(create_dto).await.unwrap_err();
+        assert!(
+            matches!(error, AppError::Validation(ref message)
+            if message.contains("access_key_id") && message.contains("secret_access_key")),
+            "unexpected error: {error:?}"
+        );
     }
 
     /// Test getting an account by ID

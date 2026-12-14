@@ -36,7 +36,7 @@ echo "Waiting for MySQL to accept connections..."
 if command -v mysql >/dev/null 2>&1; then
   echo "Using local mysql client to check MySQL"
   attempts=0
-  until mysql -h ${MYSQL_HOST:-localhost} -u ${MYSQL_USER:-root} -p${MYSQL_PASSWORD:-rootpassword} -e 'SELECT 1;' >/dev/null 2>&1; do
+  until mysql --protocol=TCP -h "${MYSQL_HOST:-127.0.0.1}" -u "${MYSQL_USER:-root}" -p"${MYSQL_PASSWORD:-rootpassword}" -e 'SELECT 1;' >/dev/null 2>&1; do
     attempts=$((attempts + 1))
     if [ $attempts -ge $DB_WAIT_TIMEOUT ]; then
       echo "Timed out waiting for MySQL" >&2; exit 1

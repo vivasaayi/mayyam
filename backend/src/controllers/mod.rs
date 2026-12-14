@@ -31,6 +31,7 @@ pub mod crds;
 pub mod cronjobs;
 pub mod data_source;
 pub mod database;
+pub mod database_inventory;
 pub mod database_alerts;
 pub mod endpoints;
 pub mod explain_plan;

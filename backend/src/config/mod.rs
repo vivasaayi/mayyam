@@ -116,15 +116,7 @@ impl Default for KafkaConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct KafkaClusterConfig {
-    pub name: String,
-    pub bootstrap_servers: Vec<String>,
-    pub sasl_username: Option<String>,
-    pub sasl_password: Option<String>,
-    pub sasl_mechanism: Option<String>,
-    pub security_protocol: String,
-}
+pub use mayyam_kafka_inventory::KafkaClusterConfig;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthConfig {

@@ -34,3 +34,5 @@ backend/test-results
 backend/logs
 backend/backups
 test_data_file*.csv
+
+.mayyam-tailnet/

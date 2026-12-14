@@ -142,7 +142,7 @@ impl DatabaseService {
                     server_version: "MySQL 8.0".to_string(), // Would extract from version_result
                 }
             }
-            "postgres" => {
+            "postgres" | "postgresql" => {
                 // Test the actual PostgreSQL connection
                 test_database_connection(conn_model, &self.config).await?;
 
@@ -257,46 +257,10 @@ impl DatabaseService {
                     "version": "8.0"
                 }))
             }
-            "postgres" => {
-                // In a real implementation, you would query the PostgreSQL information_schema
-                // Here we're returning mock schema data
-                Ok(serde_json::json!({
-                    "tables": [
-                        {
-                            "name": "users",
-                            "schema": "public",
-                            "columns": [
-                                {"name": "id", "type": "uuid", "nullable": false},
-                                {"name": "username", "type": "varchar", "nullable": false},
-                                {"name": "email", "type": "varchar", "nullable": false},
-                                {"name": "created_at", "type": "timestamp", "nullable": false}
-                            ],
-                            "primary_key": ["id"],
-                            "foreign_keys": []
-                        },
-                        {
-                            "name": "posts",
-                            "schema": "public",
-                            "columns": [
-                                {"name": "id", "type": "uuid", "nullable": false},
-                                {"name": "user_id", "type": "uuid", "nullable": false},
-                                {"name": "title", "type": "varchar", "nullable": false},
-                                {"name": "content", "type": "text", "nullable": true},
-                                {"name": "created_at", "type": "timestamp", "nullable": false}
-                            ],
-                            "primary_key": ["id"],
-                            "foreign_keys": [
-                                {
-                                    "columns": ["user_id"],
-                                    "references_table": "users",
-                                    "references_columns": ["id"]
-                                }
-                            ]
-                        }
-                    ],
-                    "views": [],
-                    "functions": []
-                }))
+            "postgres" | "postgresql" => {
+                let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
+                let inventory = crate::services::postgres_schema_inventory::collect(&conn).await?;
+                serde_json::to_value(inventory).map_err(|e| AppError::Internal(e.to_string()))
             }
             "redis" => {
                 // Redis doesn't have a schema in the traditional sense

@@ -16,42 +16,18 @@ ENV RUSTC_WRAPPER=/usr/local/cargo/bin/sccache \
 
 WORKDIR /usr/src/app
 
-# Copy Cargo files first to cache dependencies
-COPY Cargo.toml Cargo.lock ./
+RUN if ! command -v cargo-nextest >/dev/null 2>&1; then cargo install cargo2junit; fi
+
+# Compose mounts the workspace and its persistent target directory here.
+# Compile once at test time with the requested features.
+COPY Cargo.toml Cargo.lock rust-toolchain.toml config*.yml ./
 COPY .cargo ./.cargo
-
-# Create dummy src and build test dependencies
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/var/cache/sccache,sharing=locked \
-    mkdir -p src/bin && \
-    echo "pub fn dummy() {}" > src/lib.rs && \
-    echo "fn main() {}" > src/main.rs && \
-    echo "fn main() {}" > src/bin/hash_password.rs && \
-    echo "fn main() {}" > src/bin/temp_hash.rs && \
-    mkdir -p tests && \
-    echo "#[test] fn dummy_test() {}" > tests/integration.rs && \
-    sccache --zero-stats && \
-    (cargo test --no-run --workspace || true) && \
-    (sccache --show-stats || true) && \
-    rm -rf src tests target/debug/deps/mayyam* target/debug/mayyam* target/debug/.fingerprint/mayyam*
-
-# Now copy the workspace crates
-COPY . ./backend
-
-WORKDIR /usr/src/app/backend
-
-# Build tests (dependencies are already cached)
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/var/cache/sccache,sharing=locked \
-    sccache --zero-stats && \
-    (cargo test --no-run --workspace || true) && \
-    (sccache --show-stats || true)
-
-# Install cargo-nextest for JUnit-style reports
-RUN cargo install cargo-nextest || true
-RUN cargo install cargo2junit || true
+COPY .config ./.config
+COPY src ./src/
+COPY crates ./crates/
+COPY migrations ./migrations/
+COPY tests ./tests/
+COPY test_data ./test_data/
 
 # The integration suite is gated behind the `integration-tests` cargo feature
 # and lives in tests/integration_tests.rs (target name `integration_tests`).

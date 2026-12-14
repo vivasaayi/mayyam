@@ -62,7 +62,6 @@ E2E tests will verify complete user workflows from frontend to backend.
 ### Mocking and Fakes
 - **mockall**: Mocking framework for traits and structs
 - **fake**: Fake data generation for tests
-- **wiremock**: HTTP service mocking for external APIs
 
 ### Test Database
 - **SQLite**: In-memory database for fast, isolated testing
@@ -70,7 +69,6 @@ E2E tests will verify complete user workflows from frontend to backend.
 
 ### Test Organization
 - **serial_test**: Run database tests serially to avoid conflicts
-- **tokio-test**: Async test utilities
 - **tempfile**: Temporary file creation for tests
 
 ## Running Tests
@@ -189,6 +187,8 @@ mod tests {
 ```
 
 ### External API Mocking
+
+This example requires the optional `wiremock` development dependency.
 
 ```rust
 use wiremock::{Mock, MockServer, ResponseTemplate};

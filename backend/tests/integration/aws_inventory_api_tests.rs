@@ -12,34 +12,38 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// API contract tests for /api/aws/inventory/ec2/pillars.
+// API contract tests for the authenticated AWS inventory routes.
 
-use reqwest::Client;
 use serde_json::Value;
 
-use crate::integration::helpers::server::base_url;
+use crate::integration::helpers::TestHarness;
 
 fn aws_tests_enabled() -> bool {
-    std::env::var("ENABLE_AWS_TESTS").unwrap_or_else(|_| "false".to_string()) == "true"
+    matches!(
+        std::env::var("ENABLE_AWS_TESTS").as_deref(),
+        Ok("1" | "true")
+    )
 }
 
 #[tokio::test]
 async fn ec2_pillar_reports_contract() {
     if !aws_tests_enabled() {
-        println!("Skipping ec2_pillar_reports_contract because ENABLE_AWS_TESTS is not true");
+        println!("Skipping ec2_pillar_reports_contract because ENABLE_AWS_TESTS is disabled");
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
     let account_id = "123456789012";
 
     // Happy path: all supported EC2 pillar reports with freshness metadata.
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("pillar report request failed");
@@ -59,11 +63,13 @@ async fn ec2_pillar_reports_contract() {
     }
 
     // Single pillar selection.
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=cost",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("cost pillar request failed");
@@ -128,11 +134,13 @@ async fn ec2_pillar_reports_contract() {
     assert!(reports[0]["reporting"]["engineering_backlog"]["rows"].is_array());
     assert!(reports[0]["reporting"]["evidence_reason_codes"].is_array());
 
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=security",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("security pillar request failed");
@@ -335,11 +343,13 @@ async fn ec2_pillar_reports_contract() {
     assert!(reports[0]["forecasting"]["risk_drivers"].is_array());
     assert!(reports[0]["forecasting"]["evidence_reason_codes"].is_array());
 
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=resilience",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("resilience pillar request failed");
@@ -579,11 +589,13 @@ async fn ec2_pillar_reports_contract() {
     assert!(reports[0]["reporting"]["missing_data_reason_codes"].is_array());
     assert!(reports[0]["reporting"]["evidence_reason_codes"].is_array());
 
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=performance",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("performance pillar request failed");
@@ -671,11 +683,13 @@ async fn ec2_pillar_reports_contract() {
     assert!(reports[0]["forecasting"]["risk_drivers"].is_array());
     assert!(reports[0]["forecasting"]["evidence_reason_codes"].is_array());
 
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=scalability",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("scalability pillar request failed");
@@ -739,11 +753,13 @@ async fn ec2_pillar_reports_contract() {
     assert!(triage["missing_data_questions"].is_array());
     assert!(triage["evidence_citations"].is_array());
 
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=disaster-recovery",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("disaster-recovery pillar request failed");
@@ -814,11 +830,13 @@ async fn ec2_pillar_reports_contract() {
     assert!(triage["missing_data_questions"].is_array());
     assert!(triage["evidence_citations"].is_array());
 
-    let resp = client
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id={}&pillar=operational-excellence",
             base, account_id
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("operational-excellence pillar request failed");
@@ -897,17 +915,19 @@ async fn ec2_pillar_reports_contract() {
 #[tokio::test]
 async fn lambda_pillar_reports_contract() {
     if !aws_tests_enabled() {
-        println!("Skipping lambda_pillar_reports_contract because ENABLE_AWS_TESTS is not true");
+        println!("Skipping lambda_pillar_reports_contract because ENABLE_AWS_TESTS is disabled");
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
-    let resp = client
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/lambda/pillars?account_id=123456789012",
             base
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("lambda pillar report request failed");
@@ -938,7 +958,7 @@ async fn lambda_pillar_reports_contract() {
         .expect("scalability report");
     let operational = reports
         .iter()
-        .find(|report| report["pillar"] == "operational_excellence")
+        .find(|report| report["pillar"] == "operational-excellence")
         .expect("operational excellence report");
     assert_eq!(
         cost["assessment_scope"],
@@ -1457,17 +1477,19 @@ async fn lambda_pillar_reports_contract() {
 #[tokio::test]
 async fn s3_pillar_reports_contract() {
     if !aws_tests_enabled() {
-        println!("Skipping s3_pillar_reports_contract because ENABLE_AWS_TESTS is not true");
+        println!("Skipping s3_pillar_reports_contract because ENABLE_AWS_TESTS is disabled");
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
-    let resp = client
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/s3/pillars?account_id=123456789012",
             base
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("s3 pillar report request failed");
@@ -1482,13 +1504,13 @@ async fn s3_pillar_reports_contract() {
 async fn storage_and_database_pillar_reports_contract() {
     if !aws_tests_enabled() {
         println!(
-            "Skipping storage_and_database_pillar_reports_contract because ENABLE_AWS_TESTS is not true"
+            "Skipping storage_and_database_pillar_reports_contract because ENABLE_AWS_TESTS is disabled"
         );
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
     for (path, resource_type, expected_reports) in [
         ("rds", "RdsInstance", 3),
         ("ebs", "EbsVolume", 3),
@@ -1575,11 +1597,13 @@ async fn storage_and_database_pillar_reports_contract() {
         ("privatelink", "VpcEndpoint", 3),
         ("shield", "ShieldProtection", 3),
     ] {
-        let resp = client
+        let resp = harness
+            .client()
             .get(format!(
                 "{}/api/aws/inventory/{}/pillars?account_id=123456789012",
                 base, path
             ))
+            .bearer_auth(harness.auth_token())
             .send()
             .await
             .unwrap_or_else(|e| panic!("{} pillar report request failed: {}", path, e));
@@ -1638,18 +1662,20 @@ async fn storage_and_database_pillar_reports_contract() {
 async fn autoscaling_cost_pillar_reports_posture_contract() {
     if !aws_tests_enabled() {
         println!(
-            "Skipping autoscaling_cost_pillar_reports_posture_contract because ENABLE_AWS_TESTS is not true"
+            "Skipping autoscaling_cost_pillar_reports_posture_contract because ENABLE_AWS_TESTS is disabled"
         );
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
-    let resp = client
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/autoscaling/pillars?account_id=123456789012&pillar=cost",
             base
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("autoscaling cost pillar request failed");
@@ -1860,18 +1886,20 @@ async fn autoscaling_cost_pillar_reports_posture_contract() {
 async fn autoscaling_security_pillar_reports_posture_contract() {
     if !aws_tests_enabled() {
         println!(
-            "Skipping autoscaling_security_pillar_reports_posture_contract because ENABLE_AWS_TESTS is not true"
+            "Skipping autoscaling_security_pillar_reports_posture_contract because ENABLE_AWS_TESTS is disabled"
         );
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
-    let resp = client
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/autoscaling/pillars?account_id=123456789012&pillar=security",
             base
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("autoscaling security pillar request failed");
@@ -2044,18 +2072,20 @@ async fn autoscaling_security_pillar_reports_posture_contract() {
 async fn autoscaling_resilience_pillar_reports_posture_contract() {
     if !aws_tests_enabled() {
         println!(
-            "Skipping autoscaling_resilience_pillar_reports_posture_contract because ENABLE_AWS_TESTS is not true"
+            "Skipping autoscaling_resilience_pillar_reports_posture_contract because ENABLE_AWS_TESTS is disabled"
         );
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
-    let resp = client
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/autoscaling/pillars?account_id=123456789012&pillar=resilience",
             base
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("autoscaling resilience pillar request failed");
@@ -2163,10 +2193,14 @@ async fn autoscaling_resilience_pillar_reports_posture_contract() {
     assert_eq!(investigation["default_tool_mode"], "read_only");
     assert_eq!(investigation["replay_required"], true);
     assert!(investigation["max_tool_calls"].as_u64().unwrap() > 0);
-    assert!(investigation["max_evidence_citations"].as_u64().unwrap() > 0);
+    let citations = triage["evidence_citations"].as_array().unwrap();
+    assert_eq!(investigation["max_evidence_citations"], citations.len());
+    assert_eq!(
+        investigation["evidence_citations"],
+        triage["evidence_citations"]
+    );
     assert!(investigation["steps"].is_array());
     assert!(investigation["approval_gates"].is_array());
-    assert!(investigation["evidence_citations"].is_array());
     assert!(investigation["steps"]
         .as_array()
         .unwrap()
@@ -2294,18 +2328,20 @@ async fn autoscaling_resilience_pillar_reports_posture_contract() {
 async fn ec2_pillar_reports_rejects_unknown_pillar() {
     if !aws_tests_enabled() {
         println!(
-            "Skipping ec2_pillar_reports_rejects_unknown_pillar because ENABLE_AWS_TESTS is not true"
+            "Skipping ec2_pillar_reports_rejects_unknown_pillar because ENABLE_AWS_TESTS is disabled"
         );
         return;
     }
 
-    let base = base_url().await;
-    let client = Client::new();
-    let resp = client
+    let harness = TestHarness::new().await;
+    let base = harness.base_url();
+    let resp = harness
+        .client()
         .get(format!(
             "{}/api/aws/inventory/ec2/pillars?account_id=123456789012&pillar=bogus",
             base
         ))
+        .bearer_auth(harness.auth_token())
         .send()
         .await
         .expect("bad pillar request failed");

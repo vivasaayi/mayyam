@@ -48,7 +48,7 @@ const Login = () => {
     try {
       const success = await login({ username, password });
       if (success) {
-        navigate("/dashboard");
+        navigate("/", { replace: true });
       } else {
         setError("Failed to login. Please check your credentials.");
       }

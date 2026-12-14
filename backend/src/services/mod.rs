@@ -20,6 +20,8 @@ pub mod aws_dataplane;
 pub mod budget_service;
 pub mod cost_categories;
 pub mod database;
+pub mod postgres_schema_inventory;
+pub mod schema_grouping;
 pub mod explain_plan_service;
 pub mod kafka;
 pub mod mysql_performance_service;

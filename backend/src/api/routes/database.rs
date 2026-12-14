@@ -50,6 +50,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(web::resource("/{id}/test").route(web::post().to(database::test_connection)))
             .service(web::resource("/{id}/query").route(web::post().to(database::execute_query)))
             .service(web::resource("/{id}/schema").route(web::get().to(database::get_schema)))
+            .service(web::resource("/{id}/inventory")
+                .route(web::get().to(crate::controllers::database_inventory::get_inventory))
+                .route(web::post().to(crate::controllers::database_inventory::collect_inventory)))
             .service(
                 web::resource("/{id}/analyze").route(web::get().to(database::analyze_database)),
             )

@@ -53,7 +53,7 @@ services:
       - localstack
     volumes:
       - ./backend:/usr/src/app
-      - ./backend/target:/usr/src/app/target
+      - backend_target:/usr/src/app/target
       - cargo_registry:/usr/local/cargo/registry
       - cargo_git:/usr/local/cargo/git
       - sccache:/var/cache/sccache
@@ -305,6 +305,7 @@ services:
 volumes:
   postgres_data:
   mysql_data:
+  backend_target:
   integration_tests_target:
   cargo_registry:
   cargo_git:

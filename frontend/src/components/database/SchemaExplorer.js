@@ -54,9 +54,11 @@ const SchemaExplorer = ({ connection }) => {
   const [tableDetails, setTableDetails] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [expandedTables, setExpandedTables] = useState(new Set());
+  const supportsInventory = ['postgres', 'postgresql'].includes(connection?.connection_type);
 
   useEffect(() => {
     if (connection) {
+      setSchema(null);
       fetchSchema();
     }
   }, [connection]);
@@ -65,10 +67,24 @@ const SchemaExplorer = ({ connection }) => {
     try {
       setLoading(true);
       setError(null);
-      const response = await api.get(`/api/databases/${connection.id}/schema`);
-      setSchema(response.data);
+      const endpoint = supportsInventory ? 'inventory' : 'schema';
+      const response = await api.get(`/api/databases/${connection.id}/${endpoint}`);
+      setSchema(response.status === 204 ? null : response.data);
     } catch (err) {
       setError("Failed to load schema: " + (err.response?.data?.message || err.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const collectInventory = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const response = await api.post(`/api/databases/${connection.id}/inventory`);
+      setSchema(response.data);
+    } catch (err) {
+      setError("Failed to collect inventory: " + (err.response?.data?.message || err.message));
     } finally {
       setLoading(false);
     }
@@ -120,11 +136,18 @@ const SchemaExplorer = ({ connection }) => {
   }
 
   if (error) {
-    return <CAlert color="danger">{error}</CAlert>;
+    return <div><CAlert color="danger">{error}</CAlert>
+      <CButton color="primary" variant="outline" onClick={fetchSchema}>Retry</CButton>
+    </div>;
   }
 
   if (!schema) {
-    return <CAlert color="info">No schema data available</CAlert>;
+    return supportsInventory ? (
+      <div>
+        <CAlert color="info">No inventory collected yet</CAlert>
+        <CButton color="primary" onClick={collectInventory} disabled={loading}>Collect inventory</CButton>
+      </div>
+    ) : <CAlert color="info">No schema data available</CAlert>;
   }
 
   return (
@@ -136,12 +159,13 @@ const SchemaExplorer = ({ connection }) => {
             <CCardHeader>
               <div className="d-flex justify-content-between align-items-center">
                 <strong>📋 Database Schema</strong>
-                <CButton size="sm" color="primary" variant="outline" onClick={fetchSchema}>
-                  🔄 Refresh
+                <CButton size="sm" color="primary" variant="outline" onClick={supportsInventory ? collectInventory : fetchSchema} disabled={loading}>
+                  {supportsInventory ? 'Collect inventory' : '🔄 Refresh'}
                 </CButton>
               </div>
             </CCardHeader>
             <CCardBody>
+              {supportsInventory && <div className="text-muted small mb-2">Collected: {new Date(schema.collected_at).toLocaleString()}</div>}
               {/* Search */}
               <CInputGroup className="mb-3">
                 <CInputGroupText>🔍</CInputGroupText>
@@ -190,6 +214,7 @@ const SchemaExplorer = ({ connection }) => {
               {/* Tables List */}
               {activeTab === "tables" && (
                 <div className="mt-3">
+                  {schema.tables?.length === 0 && <div className="text-muted">No visible tables were found.</div>}
                   {filteredTables.map((table, index) => (
                     <div key={index} className="mb-2">
                       <div 

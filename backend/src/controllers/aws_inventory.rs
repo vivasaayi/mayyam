@@ -180,13 +180,14 @@ pub struct Ec2PillarQuery {
 
 /// Pillars every inventory evaluator implements.
 const BASE_PILLARS: &[Pillar] = &[Pillar::Cost, Pillar::Security, Pillar::Resilience];
-/// Lambda now has M2 performance telemetry coverage in addition to its base pillars.
+/// Pillars supported by the Lambda evaluator.
 const LAMBDA_PILLARS: &[Pillar] = &[
     Pillar::Cost,
     Pillar::Security,
     Pillar::Resilience,
     Pillar::Performance,
     Pillar::Scalability,
+    Pillar::OperationalExcellence,
 ];
 /// EC2 has M2 telemetry coverage for performance in addition to its M1 pillars.
 const EC2_PILLARS: &[Pillar] = &[
@@ -393,23 +394,6 @@ pub async fn get_ec2_pillar_reports(
                     "slo_policy_tracking": ec2_security_slo_policy_snapshot(&report),
                     "forecasting": ec2_security_forecast_snapshot(&report),
                 })
-            } else if *pillar == Pillar::Security {
-                json!({
-                    "pillar": report.pillar,
-                    "resources_evaluated": report.resources_evaluated,
-                    "stale_resources": report.stale_resources,
-                    "score": report.score,
-                    "findings": report.findings,
-                    "assessment_scope": "lambda_security_metrics_logs_events_and_code_signing_telemetry",
-                    "posture": lambda_security_posture_summary(&report),
-                    "triage_context": lambda_security_triage_context(&report),
-                    "agentic_investigation": lambda_security_agentic_investigation_plan(&report),
-                    "remediation_workflow": lambda_security_remediation_workflow(&report),
-                    "slo_policy_tracking": lambda_security_slo_policy_snapshot(&report),
-                    "forecasting": lambda_security_forecast_snapshot(&report),
-                    "reporting": lambda_security_reporting_bundle(&report),
-                    "telemetry": lambda_security_telemetry_summary(&report),
-                })
             } else if *pillar == Pillar::Resilience {
                 json!({
                     "pillar": report.pillar,
@@ -525,6 +509,23 @@ pub async fn get_lambda_pillar_reports(
                     "forecasting": lambda_cost_forecast_snapshot(&report),
                     "reporting": lambda_cost_reporting_bundle(&report),
                     "telemetry": lambda_cost_telemetry_summary(&report),
+                })
+            } else if *pillar == Pillar::Security {
+                json!({
+                    "pillar": report.pillar,
+                    "resources_evaluated": report.resources_evaluated,
+                    "stale_resources": report.stale_resources,
+                    "score": report.score,
+                    "findings": report.findings,
+                    "assessment_scope": "lambda_security_metrics_logs_events_and_code_signing_telemetry",
+                    "posture": lambda_security_posture_summary(&report),
+                    "triage_context": lambda_security_triage_context(&report),
+                    "agentic_investigation": lambda_security_agentic_investigation_plan(&report),
+                    "remediation_workflow": lambda_security_remediation_workflow(&report),
+                    "slo_policy_tracking": lambda_security_slo_policy_snapshot(&report),
+                    "forecasting": lambda_security_forecast_snapshot(&report),
+                    "reporting": lambda_security_reporting_bundle(&report),
+                    "telemetry": lambda_security_telemetry_summary(&report),
                 })
             } else if *pillar == Pillar::Resilience {
                 json!({

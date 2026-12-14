@@ -32,8 +32,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         // General resource search
         .route("/resources", web::get().to(cloud::search_aws_resources))
         .route("/resources/{id}", web::get().to(cloud::get_aws_resource))
-        // Include AWS account management
-        .service(aws_account::configure())
         // EC2 instances
         .route(
             "/accounts/{account_id}/regions/{region}/ec2",
@@ -323,7 +321,10 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         .route(
             "/accounts/{account_id}/regions/{region}/kinesis-analytics-apps",
             web::get().to(cloud::list_kinesis_analytics_apps),
-        );
+        )
+        // Actix matches the /accounts scope by prefix. Register it after the
+        // more specific regional resource routes so they remain reachable.
+        .service(aws_account::configure());
 
     // AWS data plane operations
     let aws_data_scope = web::scope("/api/aws-data")
