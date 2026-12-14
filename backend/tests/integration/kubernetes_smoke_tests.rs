@@ -2650,21 +2650,23 @@ async fn kubernetes_event_inventory_pillar_reports_contract() {
 }
 
 #[tokio::test]
-async fn test_kubernetes_list_namespaces_empty_when_no_clusters() {
-    if let Some(harness) = TestHarness::try_new().await {
+async fn test_kubernetes_list_namespaces_rejects_invalid_and_missing_clusters() {
+    let harness = TestHarness::new().await;
+    for (cluster_id, status, code) in [
+        ("default", 400, "BAD_REQUEST"),
+        ("00000000-0000-0000-0000-000000000000", 404, "NOT_FOUND"),
+    ] {
         let response = harness
             .client()
-            .get(&harness.build_url("/api/kubernetes/clusters/default/namespaces"))
-            .header("Authorization", format!("Bearer {}", harness.auth_token()))
+            .get(harness.build_url(&format!("/api/kubernetes/clusters/{cluster_id}/namespaces")))
+            .bearer_auth(harness.auth_token())
             .send()
             .await
             .expect("request failed");
 
-        assert_eq!(response.status().as_u16(), 404);
-    } else {
-        eprintln!(
-            "Skipping namespaces test: backend not healthy (likely DB down). Set up test DB or run with Docker."
-        );
+        assert_eq!(response.status().as_u16(), status, "cluster {cluster_id}");
+        let body: Value = response.json().await.expect("error response");
+        assert_eq!(body["error"], code);
     }
 }
 

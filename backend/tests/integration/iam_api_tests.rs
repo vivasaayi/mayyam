@@ -55,59 +55,26 @@ async fn iam_resources_list_flow() {
     let created_account: serde_json::Value = create_response.json().await.unwrap();
     let account_db_id = created_account["id"].as_str().unwrap();
 
-    // 2. Test IAM Users endpoint
-    let users_resp = harness
-        .client()
-        .get(&harness.build_url(&format!("/api/aws/{}/iam/users", account_db_id)))
-        .header("Authorization", format!("Bearer {}", harness.auth_token()))
-        .send()
-        .await
-        .expect("failed to fetch iam users");
+    for kind in ["users", "roles", "policies", "groups"] {
+        let path = format!("/api/aws/accounts/{account_identifier}/regions/{region}/iam-{kind}");
+        let response = harness
+            .client()
+            .get(harness.build_url(&path))
+            .bearer_auth(harness.auth_token())
+            .send()
+            .await
+            .expect("failed to fetch IAM resources");
 
-    assert_eq!(users_resp.status().as_u16(), 200);
-    let users: serde_json::Value = users_resp.json().await.unwrap();
-    assert!(users.as_array().is_some());
+        assert_eq!(response.status().as_u16(), 200, "{path}");
+        let page: serde_json::Value = response.json().await.unwrap();
+        let resources = page["resources"].as_array().expect("IAM resource list");
+        assert!(page["total"].as_u64().unwrap() >= resources.len() as u64);
+        assert_eq!(page["page"], 0);
+        assert!(page["page_size"].as_u64().unwrap() > 0);
+        assert!(page["total_pages"].is_u64());
+    }
 
-    // 3. Test IAM Roles endpoint
-    let roles_resp = harness
-        .client()
-        .get(&harness.build_url(&format!("/api/aws/{}/iam/roles", account_db_id)))
-        .header("Authorization", format!("Bearer {}", harness.auth_token()))
-        .send()
-        .await
-        .expect("failed to fetch iam roles");
-
-    assert_eq!(roles_resp.status().as_u16(), 200);
-    let roles: serde_json::Value = roles_resp.json().await.unwrap();
-    assert!(roles.as_array().is_some());
-
-    // 4. Test IAM Policies endpoint
-    let policies_resp = harness
-        .client()
-        .get(&harness.build_url(&format!("/api/aws/{}/iam/policies", account_db_id)))
-        .header("Authorization", format!("Bearer {}", harness.auth_token()))
-        .send()
-        .await
-        .expect("failed to fetch iam policies");
-
-    assert_eq!(policies_resp.status().as_u16(), 200);
-    let policies: serde_json::Value = policies_resp.json().await.unwrap();
-    assert!(policies.as_array().is_some());
-
-    // 5. Test IAM Groups endpoint
-    let groups_resp = harness
-        .client()
-        .get(&harness.build_url(&format!("/api/aws/{}/iam/groups", account_db_id)))
-        .header("Authorization", format!("Bearer {}", harness.auth_token()))
-        .send()
-        .await
-        .expect("failed to fetch iam groups");
-
-    assert_eq!(groups_resp.status().as_u16(), 200);
-    let groups: serde_json::Value = groups_resp.json().await.unwrap();
-    assert!(groups.as_array().is_some());
-
-    // 6. Cleanup
+    // Account management uses the database UUID, unlike the inventory routes.
     let delete_response = harness
         .client()
         .delete(&harness.build_url(&format!("/api/aws/accounts/{}", account_db_id)))
