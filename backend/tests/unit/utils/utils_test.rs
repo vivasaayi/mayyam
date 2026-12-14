@@ -121,7 +121,7 @@ mod encryption_utils_tests {
     #[rstest]
     fn test_encrypt_decrypt_data() {
         let original_data = "sensitive information";
-        let key = "test-encryption-key-32-chars-long";
+        let key = &uuid::Uuid::new_v4().simple().to_string();
 
         // Encrypt data
         let encrypted = encrypt_data(original_data, key).unwrap();
@@ -137,8 +137,8 @@ mod encryption_utils_tests {
     #[rstest]
     fn test_encrypt_with_different_keys() {
         let data = "test data";
-        let key1 = "key1-32-chars-long-for-encryption";
-        let key2 = "key2-32-chars-long-for-encryption";
+        let key1 = &uuid::Uuid::new_v4().simple().to_string();
+        let key2 = &uuid::Uuid::new_v4().simple().to_string();
 
         let encrypted1 = encrypt_data(data, key1).unwrap();
         let encrypted2 = encrypt_data(data, key2).unwrap();
@@ -158,8 +158,8 @@ mod encryption_utils_tests {
     #[rstest]
     fn test_decrypt_with_wrong_key() {
         let data = "test data";
-        let correct_key = "correct-key-32-chars-long-123";
-        let wrong_key = "wrong-key-32-chars-long-456";
+        let correct_key = &uuid::Uuid::new_v4().simple().to_string();
+        let wrong_key = &uuid::Uuid::new_v4().simple().to_string();
 
         let encrypted = encrypt_data(data, correct_key).unwrap();
 

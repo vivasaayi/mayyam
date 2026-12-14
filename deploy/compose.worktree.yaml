@@ -3,6 +3,8 @@ services:
     restart: "no"
     extends: {file: deploy/local.yaml, service: db}
   app:
+    environment:
+      MAYYAM_DEPLOYMENT: worktree
     restart: "no"
     build:
       context: .

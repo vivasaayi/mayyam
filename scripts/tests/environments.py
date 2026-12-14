@@ -30,6 +30,7 @@ class Environments(unittest.TestCase):
             self.assertEqual('build' in app, name=='worktree')
             self.assertEqual(app['ports'][0]['host_ip'],'127.0.0.1')
             self.assertEqual(int(app['ports'][0]['published']),port)
+            self.assertEqual(app['environment']['MAYYAM_DEPLOYMENT'], name)
             self.assertTrue(app['read_only'])
             self.assertIn('ALL',app['cap_drop'])
             self.assertNotIn(app['user'],['0','root'])

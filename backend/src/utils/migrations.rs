@@ -64,6 +64,9 @@ pub async fn run_migrations(db: &DatabaseConnection) -> Result<(), DbErr> {
     let mut applied_count = 0;
 
     for filename in script_files {
+        if crate::middleware::session::managed() && filename == "013_insert_test_resources.sql" {
+            continue;
+        }
         if !filename.ends_with(".sql") {
             continue;
         }

@@ -17,13 +17,15 @@ bash scripts/env worktree up
 bash scripts/test unit
 bash scripts/test integration
 bash scripts/test ui
+bash scripts/test recovery
+bash scripts/tests/secure-cookie.sh
 bash scripts/test security
 bash scripts/env worktree stop
 ```
 
 The launcher assigns a loopback port per path. It reports the private state
 directory. Use admin and the password in its admin-password file. The app
-starts with PostgreSQL 18, embedded migrations and sample AWS rows. Login,
+starts with PostgreSQL 18, embedded migrations and no migration 013 sample AWS rows. Login,
 private APIs and browser tests use this disposable database. The broader
 Kafka, MySQL, LocalStack and second PostgreSQL fixtures remain in the separate
 isolated stack documented in [LOCAL_E2E](../docs/LOCAL_E2E.md). Never point
@@ -31,6 +33,15 @@ fixture tests at stable environments. Use `bash scripts/env worktree destroy`
 only to remove the current disposable stack and database. Compiler and Cargo
 caches and the private state remain for reuse. First builds require considerable
 space. MAYYAM_RUST_BUILDER can select an approved preloaded Rust tools image.
+
+The recovery check streams a custom-format dump to a network-disabled
+PostgreSQL instance on tmpfs. It verifies migration history, bootstrap state and
+the administrator record, then removes the scratch server. For an application
+rollback drill, retain a trusted compatible image ID before rebuilding and run
+`bash scripts/tests/rollback.sh "$PREVIOUS_IMAGE_ID"` after the rebuild. This
+interrupts only the worktree app. Run it outside browser tests. It checks both
+images against the same database. Recheck the assigned port afterwards.
+Neither drill backs up live data or tests the VPS.
 
 ## Promotion and recovery
 
@@ -60,8 +71,9 @@ space. MAYYAM_RUST_BUILDER can select an approved preloaded Rust tools image.
 | Area | Controls and outstanding evidence |
 |---|---|
 | Data | Saved resource credentials, cloud inventory, costs, schemas, telemetry and prompts. Operators must define retention, deletion and approved recipients before real data. No providers configured by this adapter. |
-| Access | Local web, health and login. Registration blocked at Nginx. Backend listens only inside the container. No public ingress. Per-resource authorization, MFA, idle expiry, revocation and recovery remain unverified. The client still stores bearer tokens in browser storage. |
+| Access | Local web, health and login. Managed registration is disabled at both layers. Only the active bootstrap owner with the admin role can sign in. Each private request reloads the owner and checks the password hash and role. No public ingress. Per-resource permissions, step-up authorization, MFA and owner recovery remain outstanding. |
+| Sessions | Managed login issues an opaque HttpOnly SameSite Strict cookie. VPS cookies require HTTPS and use the __Host- prefix. Origin must match the host for writes through Nginx. Keep Actix loopback-only. In-memory sessions expire after 10 idle or 30 total minutes and are revoked by logout or process restart. Run one replica. Unmanaged legacy deployments still use local storage and bearer tokens. |
 | Identities | Non-root runtime, no capabilities, read-only root and bounded resources. Role mayyam owns its database for migrations. App receives only app files from private state. Operator must manage rotation, preserve encryption material and verify invalidation. |
 | Recovery | Mac and VPS data are separate. Backup owner, RPO/RTO, off-host restore, alerts, incident drills and denial of VPS-to-Mac access need evidence. Isolate affected services and revoke sessions and provider credentials before recovery. |
 | Local evidence | Two independent stacks, distinct passwords, ports and data, cross-login denial, successful restart and teardown isolation. Anonymous data requests, default password and registration rejected. |
-| Release blockers | Secret scanner reports 11 matches in legacy configs and tests. Review individually. npm audit reports 16 high and no critical findings. cargo-audit reports 67 advisories. No live VPS acceptance, registry publication or stable promotion. |
+| Release blockers | Gitleaks found no unreviewed matches. Six inline exceptions cover public encryption fixtures in the legacy YAML files. Never reuse these values. npm audit reports 9 high and no critical findings in the build tooling. cargo-audit reports 29 findings including legacy TLS, SQLx and AWS dependencies. The security command must continue to fail until remediation. No live VPS acceptance, registry publication or stable promotion. |

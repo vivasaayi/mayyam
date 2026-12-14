@@ -11,12 +11,15 @@ type Session = { token: string; api: APIRequestContext };
 export const test = base.extend<{}, { session: Session }>({
   session: [async ({ playwright }, use) => {
     const baseURL = process.env.API_URL || 'http://localhost:8085';
-    const client = await playwright.request.newContext({ baseURL });
+    const client = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { Origin: new URL(baseURL).origin } });
     try {
       const login = await client.post('/api/auth/login', { data: credentials });
       await expect(login).toBeOK();
       const { token } = await login.json();
-      expect(token).toBeTruthy();
+      if (!token) {
+        const { cookies } = await client.storageState();
+        expect(cookies.some(c => c.name === 'mayyam_local' && c.httpOnly && c.sameSite === 'Strict')).toBeTruthy();
+      }
       await use({ token, api: client });
     } finally {
       await client.dispose();
@@ -24,6 +27,10 @@ export const test = base.extend<{}, { session: Session }>({
   }, { scope: 'worker' }],
 
   storageState: async ({ session, baseURL }, use) => {
+    if (!session.token) {
+      await use(await session.api.storageState());
+      return;
+    }
     await use({
       cookies: [],
       origins: [{

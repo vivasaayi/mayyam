@@ -36,6 +36,19 @@ impl AuthController {
         }
     }
 
+    pub(crate) async fn operator_login(
+        &self,
+        login: LoginUserDto,
+    ) -> Result<actix_web::cookie::Cookie<'static>, AppError> {
+        use crate::middleware::session;
+        self.user_service
+            .authenticate_user(&login)
+            .await?
+            .filter(session::operator)
+            .and_then(|user| session::issue(user.id, &user.password_hash))
+            .ok_or_else(|| AppError::Auth("Access denied".into()))
+    }
+
     pub async fn login(&self, login_data: LoginUserDto) -> Result<AuthTokenResponse, AppError> {
         // Verify credentials using the service layer
         let user = match self.user_service.authenticate_user(&login_data).await? {

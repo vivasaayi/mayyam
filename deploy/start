@@ -1,13 +1,22 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
+case ${MAYYAM_DEPLOYMENT:-} in
+  worktree|integration|staging|production) export MAYYAM_DEPLOYMENT ;;
+  *) exit 1 ;;
+esac
 export CONFIG_FILE=/run/private/config.yml
 export RUST_LOG=warn
 export PGHOST="${DB_HOST:-db}" PGUSER=mayyam PGDATABASE=mayyam
 PGPASSWORD=$(cat /run/private/db-password)
 ENCRYPTION_KEY=$(cat /run/private/encryption-key)
 [[ "$PGPASSWORD" =~ ^[a-f0-9]{48}$ && "$ENCRYPTION_KEY" =~ ^[a-f0-9]{32}$ ]]
+# Override both config keys with the environment-specific value, including
+# when a config was accidentally derived from a legacy development fixture.
 export PGPASSWORD ENCRYPTION_KEY
+export MAYYAM__SECURITY__ENCRYPTION_KEY="$ENCRYPTION_KEY"
+export MAYYAM__AUTH__ENCRYPTION_KEY="$ENCRYPTION_KEY"
+test -s "$CONFIG_FILE"
 export DATABASE_URL="postgres://mayyam:$PGPASSWORD@$PGHOST:5432/mayyam"
 /opt/mayyam/mayyam server --host 127.0.0.1 --port 8085 &
 api=$!
@@ -40,7 +49,7 @@ BEGIN
 END $$;
 COMMIT;
 SQL
-unset PGPASSWORD DATABASE_URL ENCRYPTION_KEY
+unset PGPASSWORD DATABASE_URL ENCRYPTION_KEY MAYYAM__SECURITY__ENCRYPTION_KEY MAYYAM__AUTH__ENCRYPTION_KEY
 nginx -g 'daemon off;' &
 web=$!
 wait -n "$api" "$web"

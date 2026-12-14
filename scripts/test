@@ -12,6 +12,7 @@ case ${1:-} in
   integration|acceptance)
     python3 scripts/tests/acceptance.py "${2:-worktree}"
     ;;
+  recovery) bash scripts/tests/recovery.sh ;;
   ui)
     # Only the disposable worktree account is made available to Playwright.
     project=$(bash scripts/env worktree plan | python3 -c 'import sys,json;print(json.load(sys.stdin)["project"])')
@@ -42,5 +43,5 @@ for path in sys.stdin.buffer.read().split(b"\0"):
     (cd backend && cargo-audit audit --file Cargo.lock) || result=1
     exit "$result"
     ;;
-  *) echo 'Usage: scripts/test unit|integration|ui|security|acceptance [integration]' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/test unit|integration|ui|recovery|security|acceptance [integration]' >&2; exit 2 ;;
 esac

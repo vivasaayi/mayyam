@@ -38,6 +38,13 @@ test('sign-in opens the dashboard and logout protects it again', async ({ page }
   await page.getByRole('button', { name: 'Login' }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page).toHaveURL('/');
+  if (process.env.KUBE_FIXTURE_HOST) {
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+    await page.evaluate(() => localStorage.setItem('token', 'obsolete-development-token'));
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+  }
   await page.getByRole('link', { name: /Logout/ }).click();
   await expect(page).toHaveURL('/login');
   await page.goto('/');

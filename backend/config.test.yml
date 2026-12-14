@@ -41,10 +41,10 @@ auth:
   enable_token_auth: true
   enable_saml: false
   saml_metadata_url: ""
-  encryption_key: "test-32-byte-encryption-key-32"
+  encryption_key: "test-32-byte-encryption-key-32" # gitleaks:allow -- public legacy fixture, never used by deploy/start
 
 security:
-  encryption_key: "test-32-byte-encryption-key-32"
+  encryption_key: "test-32-byte-encryption-key-32" # gitleaks:allow -- public legacy fixture, never used by deploy/start
 
 kubernetes:
   clusters: []

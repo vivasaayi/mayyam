@@ -31,7 +31,7 @@ function kubeList(path: string, cluster: string) {
 export const test = authenticated.extend<{}, { clusters: string[] }>({
   clusters: [async ({ session }, use) => {
     const host = process.env.KUBE_FIXTURE_HOST || '127.0.0.1';
-    const headers = { Authorization: 'Bearer ' + session.token };
+    const headers = session.token ? { Authorization: 'Bearer ' + session.token } : {};
     const ids: string[] = [];
     const servers: ReturnType<typeof createServer>[] = [];
     try {

@@ -55,8 +55,13 @@ const AppLayout = () => {
   const { logout, user } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch {
+      window.alert("Sign out could not be confirmed. Reload and try again.");
+      return;
+    }
     navigate("/login");
   };
 

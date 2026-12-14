@@ -2,6 +2,8 @@ services:
   db:
     extends: {file: deploy/local.yaml, service: db}
   app:
+    environment:
+      MAYYAM_DEPLOYMENT: integration
     extends: {file: deploy/local.yaml, service: app}
 networks:
   database: {internal: true}

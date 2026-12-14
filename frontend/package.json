@@ -46,8 +46,8 @@
     "@coreui/icons": "^3.0.1",
     "@coreui/react": "^5.6.0",
     "@coreui/react-chartjs": "^3.0.0",
-    "ag-grid-community": "^29.3.5",
-    "ag-grid-react": "^29.3.5",
+    "ag-grid-community": "^31.3.4",
+    "ag-grid-react": "^31.3.4",
     "axios": "^1.9.0",
     "chart.js": "^4.4.9",
     "classnames": "^2.5.1",
@@ -69,6 +69,8 @@
     "@playwright/test": "^1.55.0"
   },
   "overrides": {
-    "websocket-driver": "0.8.3"
+    "websocket-driver": "0.8.3",
+    "underscore": "1.13.8",
+    "serialize-javascript": "7.1.5"
   }
 }

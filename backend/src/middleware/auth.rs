@@ -23,8 +23,11 @@ use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, 
 use serde::{Deserialize, Serialize};
 use tracing::error;
 
+use super::session;
 use crate::config::Config;
 use crate::errors::AppError;
+use crate::repositories::user::UserRepository;
+use std::{rc::Rc, sync::Arc};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
@@ -56,7 +59,7 @@ impl AuthMiddleware {
 
 impl<S, B> Transform<S, ServiceRequest> for AuthMiddleware
 where
-    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
+    S: 'static + Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
     S::Future: 'static,
     B: 'static,
 {
@@ -68,7 +71,7 @@ where
 
     fn new_transform(&self, service: S) -> Self::Future {
         ready(Ok(AuthMiddlewareService {
-            service,
+            service: Rc::new(service),
             jwt_secret: self.jwt_secret.clone(),
             public_paths: self.public_paths.clone(),
         }))
@@ -76,14 +79,14 @@ where
 }
 
 pub struct AuthMiddlewareService<S> {
-    service: S,
+    service: Rc<S>,
     jwt_secret: String,
     public_paths: Vec<String>,
 }
 
 impl<S, B> Service<ServiceRequest> for AuthMiddlewareService<S>
 where
-    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
+    S: 'static + Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error>,
     S::Future: 'static,
     B: 'static,
 {
@@ -97,8 +100,28 @@ where
         let path = req.path().to_string();
         let method = req.method().clone();
 
+        if session::managed() && !matches!(path.as_str(), "/health" | "/api/auth/login") {
+            let service = self.service.clone();
+            return Box::pin(async move {
+                let denied = || AppError::Auth("Session required".into());
+                let token = req.cookie(session::name()).ok_or_else(denied)?;
+                let id = session::lookup(token.value()).ok_or_else(denied)?;
+                let repo = req
+                    .app_data::<actix_web::web::Data<Arc<UserRepository>>>()
+                    .ok_or_else(denied)?;
+                let user = repo
+                    .find_by_id(id)
+                    .await
+                    .map_err(|_| denied())?
+                    .ok_or_else(denied)?;
+                let claims = session::authorize(token.value(), user).ok_or_else(denied)?;
+                req.extensions_mut().insert(claims);
+                service.call(req).await
+            });
+        }
+
         // Skip auth for public paths
-        if self.public_paths.iter().any(|p| path.starts_with(p)) {
+        if self.public_paths.iter().any(|p| path == *p) {
             let fut = self.service.call(req);
             return Box::pin(async move {
                 let res = fut.await?;

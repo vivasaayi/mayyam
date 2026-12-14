@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::controllers::auth::AuthController;
-use crate::middleware::auth::Claims;
+use crate::middleware::{auth::Claims, session};
 use crate::models::user::{CreateUserDto, LoginUserDto};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -53,10 +53,28 @@ pub struct UserInfo {
 pub fn configure(cfg: &mut web::ServiceConfig) {
     let scope = web::scope("/api/auth")
         .route("/login", web::post().to(login))
-        .route("/register", web::post().to(register))
+        .route("/logout", web::post().to(logout))
         .route("/profile", web::get().to(get_profile));
 
+    let scope = if session::managed() {
+        scope
+    } else {
+        scope.route("/register", web::post().to(register))
+    };
     cfg.service(scope);
+}
+
+async fn logout(req: HttpRequest) -> HttpResponse {
+    if let Some(cookie) = req.cookie(session::name()) {
+        session::revoke(cookie.value());
+    }
+    let mut cookie = actix_web::cookie::Cookie::build(session::name(), "")
+        .path("/")
+        .secure(session::secure())
+        .http_only(true)
+        .finish();
+    cookie.make_removal();
+    HttpResponse::NoContent().cookie(cookie).finish()
 }
 
 async fn login(
@@ -69,9 +87,18 @@ async fn login(
         password: login_data.password.clone(),
     };
 
+    if session::managed() {
+        return match auth_controller.operator_login(login_dto).await {
+            Ok(cookie) => HttpResponse::Ok()
+                .insert_header(("Cache-Control", "no-store"))
+                .cookie(cookie)
+                .json(serde_json::json!({"authenticated":true})),
+            Err(_) => HttpResponse::Unauthorized().finish(),
+        };
+    }
     match auth_controller.login(login_dto).await {
         Ok(response) => HttpResponse::Ok().json(response),
-        Err(e) => HttpResponse::InternalServerError().json(e.to_string()),
+        Err(_) => HttpResponse::Unauthorized().finish(),
     }
 }
 

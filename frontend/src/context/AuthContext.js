@@ -25,61 +25,62 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(localStorage.getItem("token"));
   const [isLoading, setIsLoading] = useState(true);
 
-  // Initialize auth state from local storage
   useEffect(() => {
-    const initAuth = async () => {
-      const storedToken = localStorage.getItem("token");
-      
-      if (storedToken) {
-        try {
-          // Verify token is valid and not expired
-          const decodedToken = jwtDecode(storedToken);
-          const currentTime = Date.now() / 1000;
-          
-          if (decodedToken.exp > currentTime) {
-            // Set auth axios header
-            axios.defaults.headers.common["Authorization"] = `Bearer ${storedToken}`;
-            setUser(decodedToken);
-            setIsAuthenticated(true);
-            setToken(storedToken);
-          } else {
-            // Token expired, clean up
-            console.warn("Token has expired, logging out");
-            logout();
-          }
-        } catch (error) {
-          console.error("Invalid token:", error);
-          logout();
-        }
+    let active = true;
+    const stored = localStorage.getItem("token");
+    const headers = stored ? { Authorization: `Bearer ${stored}` } : {};
+    axios.get("/api/auth/profile", { headers }).then(({ data, headers: responseHeaders }) => {
+      if (!active) return;
+      if (responseHeaders["x-mayyam-session"] === "cookie") {
+        localStorage.removeItem("token");
+        delete axios.defaults.headers.common.Authorization;
+        setToken(null);
+      } else if (stored) {
+        axios.defaults.headers.common.Authorization = headers.Authorization;
       }
-      
-      setIsLoading(false);
-    };
-    
-    initAuth();
+      setUser(data);
+      setIsAuthenticated(true);
+    }).catch(() => {
+      if (active) {
+        localStorage.removeItem("token");
+        setToken(null);
+      }
+    }).finally(() => {
+      if (active) setIsLoading(false);
+    });
+    return () => { active = false; };
   }, []);
 
   const login = async (credentials) => {
     try {
-      const response = await axios.post("/api/auth/login", credentials);
-      const { token } = response.data;
-      
-      localStorage.setItem("token", token);
-      axios.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-      
-      const decodedToken = jwtDecode(token);
-      setUser(decodedToken);
-      setToken(token);
+      const { data } = await axios.post("/api/auth/login", credentials);
+      if (data.token) {
+        // Compatibility with unmanaged development servers.
+        localStorage.setItem("token", data.token);
+        axios.defaults.headers.common.Authorization = `Bearer ${data.token}`;
+        setToken(data.token);
+        setUser(jwtDecode(data.token));
+      } else {
+        localStorage.removeItem("token");
+        setToken(null);
+        const profile = await axios.get("/api/auth/profile");
+        setUser(profile.data);
+      }
       setIsAuthenticated(true);
-      
       return true;
-    } catch (error) {
-      console.error("Login failed:", error);
+    } catch {
       return false;
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
+    if (!token) {
+      try {
+        await axios.post("/api/auth/logout", {});
+      } catch (error) {
+        if (error.response?.status !== 401) throw error;
+      }
+    }
     localStorage.removeItem("token");
     delete axios.defaults.headers.common["Authorization"];
     setUser(null);

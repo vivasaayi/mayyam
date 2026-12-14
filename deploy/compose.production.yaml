@@ -2,6 +2,7 @@ services:
   app:
     extends: {file: deploy/app.yaml, service: app}
     environment:
+      MAYYAM_DEPLOYMENT: production
       DB_HOST: postgres
 networks:
   database:
