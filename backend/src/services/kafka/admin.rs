@@ -14,6 +14,22 @@
 
 use super::*;
 
+mod metadata;
+
+impl From<metadata::ReadError> for AppError {
+    fn from(err: metadata::ReadError) -> Self {
+        match err {
+            metadata::ReadError::Missing => AppError::NotFound("Kafka resource not found".into()),
+            metadata::ReadError::Busy => {
+                AppError::ExternalService("Kafka metadata reader busy".into())
+            }
+            metadata::ReadError::Broker => {
+                AppError::ExternalService("Kafka metadata unavailable".into())
+            }
+        }
+    }
+}
+
 impl KafkaService {
     // Health check for Kafka cluster connectivity
     pub async fn health_check(
@@ -25,19 +41,7 @@ impl KafkaService {
         let mut client_config = self.build_client_config(&cluster);
         client_config.set("client.id", "mayyam-health-check");
 
-        // Try to create a producer to test connectivity
-        let producer: FutureProducer = client_config.create().map_err(|e| {
-            AppError::ExternalService(format!("Failed to connect to Kafka cluster: {}", e))
-        })?;
-
-        // Get cluster metadata to verify connection
-        let timeout = Duration::from_secs(10);
-        let metadata = producer
-            .client()
-            .fetch_metadata(None, timeout)
-            .map_err(|e| {
-                AppError::ExternalService(format!("Failed to fetch cluster metadata: {:?}", e))
-            })?;
+        let metadata = metadata::cluster(client_config).await?;
 
         let brokers = metadata
             .brokers()
@@ -71,19 +75,7 @@ impl KafkaService {
         let mut client_config = self.build_client_config(&cluster);
         client_config.set("client.id", "mayyam-admin");
 
-        // Create an AdminClient to get topic metadata
-        let admin: AdminClient<_> = client_config.create().map_err(|e| {
-            AppError::ExternalService(format!("Failed to create Kafka admin client: {}", e))
-        })?;
-
-        // Get topic metadata with timeout
-        let timeout = Duration::from_secs(30);
-        let metadata = admin.inner().fetch_metadata(None, timeout).map_err(|e| {
-            KAFKA_OPERATION_ERRORS
-                .with_label_values(&[cluster_id, "list_topics"])
-                .inc();
-            AppError::ExternalService(format!("Failed to fetch topic metadata: {}", e))
-        })?;
+        let metadata = metadata::cluster(client_config).await?;
 
         let topics = metadata
             .topics()
@@ -148,24 +140,21 @@ impl KafkaService {
                 AppError::ExternalService(format!("Failed to execute create topics request: {}", e))
             })?;
 
-        // Check for individual topic errors
-        if let Some(result) = results.first() {
-            if let Err((topic_name, err)) = result {
-                if *err == rdkafka::types::RDKafkaErrorCode::TopicAlreadyExists {
-                    info!("Topic {} already exists, treating as success", topic_name);
-                } else {
-                    error!("Failed to create topic {}: {:?}", topic_name, err);
-                    return Err(AppError::ExternalService(format!(
-                        "Failed to create topic {}: {:?}",
-                        topic_name, err
-                    )));
-                }
+        match results.as_slice() {
+            [Ok(name)] if name == &topic.name => {}
+            [Err((_, rdkafka::types::RDKafkaErrorCode::TopicAlreadyExists))] => {
+                return Err(AppError::Conflict("Kafka topic already exists".into()))
+            }
+            _ => {
+                return Err(AppError::ExternalService(
+                    "Kafka did not confirm topic creation".into(),
+                ))
             }
         }
 
         let response = serde_json::json!({
             "name": topic.name,
-            "partitions": topic.partitions,
+            "partitions": partitions,
             "replication_factor": topic.replication_factor,
             "message": "Topic created successfully"
         });
@@ -183,63 +172,19 @@ impl KafkaService {
         let cluster = self.get_cluster(cluster_id, config).await?;
         let client_config = self.build_client_config(&cluster);
 
-        // In a real implementation, use the admin client to get topic details
-        // This is a placeholder implementation
-        let topic_details = serde_json::json!({
-            "name": topic_name,
-            "partitions": [
-                {
-                    "id": 0,
-                    "leader": 1,
-                    "replicas": [1, 2],
-                    "isr": [1, 2],
-                    "offsets": {
-                        "earliest": 0,
-                        "latest": 1000
-                    }
-                },
-                {
-                    "id": 1,
-                    "leader": 2,
-                    "replicas": [2, 3],
-                    "isr": [2, 3],
-                    "offsets": {
-                        "earliest": 0,
-                        "latest": 850
-                    }
-                }
-            ],
-            "configs": {
-                "cleanup.policy": "delete",
-                "retention.ms": "604800000"
-            }
-        });
-
-        Ok(topic_details)
+        Ok(metadata::topic_details(client_config, topic_name.into()).await?)
     }
 
     // Delete a topic
     pub async fn delete_topic(
         &self,
-        cluster_id: &str,
-        topic_name: &str,
-        config: &crate::config::Config,
+        _cluster_id: &str,
+        _topic_name: &str,
+        _config: &crate::config::Config,
     ) -> Result<serde_json::Value, AppError> {
-        let cluster = self.get_cluster(cluster_id, config).await?;
-        let client_config = self.build_client_config(&cluster);
-
-        // Create an AdminClient
-        let admin: AdminClient<_> = client_config.create().map_err(|e| {
-            AppError::ExternalService(format!("Failed to create Kafka admin client: {}", e))
-        })?;
-
-        // In a real implementation, delete the topic
-        // This is a placeholder implementation
-        let response = serde_json::json!({
-            "message": format!("Topic {} deleted successfully", topic_name)
-        });
-
-        Ok(response)
+        Err(AppError::NotImplemented(
+            "Topic deletion is unavailable".into(),
+        ))
     }
 
     // List consumer groups
@@ -251,26 +196,7 @@ impl KafkaService {
         let cluster = self.get_cluster(cluster_id, config).await?;
         let client_config = self.build_client_config(&cluster);
 
-        // In a real implementation, use the admin client to list consumer groups
-        // This is a placeholder implementation
-        let consumer_groups = vec![
-            serde_json::json!({
-                "group_id": "example-consumer-group-1",
-                "is_simple": false,
-                "state": "Stable",
-                "members": 2,
-                "coordinator_id": 1
-            }),
-            serde_json::json!({
-                "group_id": "example-consumer-group-2",
-                "is_simple": false,
-                "state": "Stable",
-                "members": 1,
-                "coordinator_id": 2
-            }),
-        ];
-
-        Ok(consumer_groups)
+        Ok(metadata::groups(client_config, None).await?)
     }
 
     // Get consumer group details
@@ -283,60 +209,24 @@ impl KafkaService {
         let cluster = self.get_cluster(cluster_id, config).await?;
         let client_config = self.build_client_config(&cluster);
 
-        // In a real implementation, use the admin client to get consumer group details
-        // This is a placeholder implementation
-        let group_details = serde_json::json!({
-            "group_id": group_id,
-            "is_simple": false,
-            "state": "Stable",
-            "members": [
-                {
-                    "id": "consumer-1-uuid",
-                    "client_id": "consumer-1",
-                    "client_host": "consumer-host-1.example.com",
-                    "assignments": [
-                        {"topic": "example-topic-1", "partition": 0},
-                        {"topic": "example-topic-1", "partition": 1}
-                    ]
-                }
-            ],
-            "offsets": [
-                {
-                    "topic": "example-topic-1",
-                    "partition": 0,
-                    "offset": 1000,
-                    "lag": 0
-                },
-                {
-                    "topic": "example-topic-1",
-                    "partition": 1,
-                    "offset": 850,
-                    "lag": 0
-                }
-            ]
-        });
-
-        Ok(group_details)
+        metadata::groups(client_config, Some(group_id.into()))
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| AppError::NotFound("Consumer group not found".into()))
     }
 
     // Reset consumer group offsets
     pub async fn reset_offsets(
         &self,
-        cluster_id: &str,
-        group_id: &str,
-        offset_req: &OffsetReset,
-        config: &crate::config::Config,
+        _cluster_id: &str,
+        _group_id: &str,
+        _offset_req: &OffsetReset,
+        _config: &crate::config::Config,
     ) -> Result<serde_json::Value, AppError> {
-        let cluster = self.get_cluster(cluster_id, config).await?;
-        let client_config = self.build_client_config(&cluster);
-
-        // In a real implementation, use the admin client to reset consumer group offsets
-        // This is a placeholder implementation
-        let response = serde_json::json!({
-            "message": format!("Consumer group {} offsets reset successfully", group_id)
-        });
-
-        Ok(response)
+        Err(AppError::NotImplemented(
+            "Consumer offset reset is unavailable".into(),
+        ))
     }
 
     // Enhanced health check with metrics
@@ -414,19 +304,12 @@ impl KafkaService {
     pub async fn update_topic_config(
         &self,
         cluster_id: &str,
-        topic_name: &str,
+        _topic_name: &str,
         configs: Vec<(String, String)>,
         validate_only: bool,
         config: &crate::config::Config,
     ) -> Result<serde_json::Value, AppError> {
-        let cluster = self.get_cluster(cluster_id, config).await?;
-        let client_config = self.build_client_config(&cluster);
-
-        // Create an AdminClient
-        let admin: AdminClient<_> = client_config.create().map_err(|e| {
-            AppError::ExternalService(format!("Failed to create Kafka admin client: {}", e))
-        })?;
-
+        self.get_cluster(cluster_id, config).await?;
         if validate_only {
             // Validate configurations without applying
             for (key, value) in &configs {
@@ -444,59 +327,41 @@ impl KafkaService {
                 }
             }
             return Ok(serde_json::json!({
-                "message": "Configuration validation successful",
-                "configs": configs
+                "message": "Local configuration syntax validated",
+                "applied": false
             }));
         }
 
-        // In a real implementation, use the admin client to update topic configurations
-        // This is a placeholder implementation
-        let response = serde_json::json!({
-            "message": format!("Topic {} configuration updated successfully", topic_name),
-            "updated_configs": configs.len(),
-            "configs": configs
-        });
-
-        Ok(response)
+        Err(AppError::NotImplemented(
+            "Topic configuration changes are unavailable".into(),
+        ))
     }
 
     // Update cluster configuration
     pub async fn update_cluster_config(
         &self,
-        cluster_id: &str,
+        _cluster_id: &str,
         update_req: &ClusterUpdateRequest,
-        config: &crate::config::Config,
+        _config: &crate::config::Config,
     ) -> Result<serde_json::Value, AppError> {
         // Validate the update request
         self.validate_cluster_update(update_req)?;
 
-        // In a real implementation, this would update the cluster configuration
-        // For now, return a success response
-        let response = serde_json::json!({
-            "message": format!("Cluster {} configuration updated successfully", cluster_id),
-            "updated_fields": serde_json::to_value(update_req).unwrap_or_default()
-        });
-
-        Ok(response)
+        Err(AppError::NotImplemented(
+            "Cluster configuration changes are unavailable".into(),
+        ))
     }
 
     // Add partitions to a topic
     pub async fn add_topic_partitions(
         &self,
         cluster_id: &str,
-        topic_name: &str,
+        _topic_name: &str,
         partition_count: i32,
         validate_only: bool,
         config: &crate::config::Config,
     ) -> Result<serde_json::Value, AppError> {
-        let cluster = self.get_cluster(cluster_id, config).await?;
-        let client_config = self.build_client_config(&cluster);
-
-        // Create an AdminClient
-        let admin: AdminClient<_> = client_config.create().map_err(|e| {
-            AppError::ExternalService(format!("Failed to create Kafka admin client: {}", e))
-        })?;
-
+        self.get_cluster(cluster_id, config).await?;
         if validate_only {
             // Validate partition addition
             if partition_count <= 0 {
@@ -505,20 +370,15 @@ impl KafkaService {
                 ));
             }
             return Ok(serde_json::json!({
-                "message": "Partition addition validation successful",
+                "message": "Local partition count validated",
+                "applied": false,
                 "new_partition_count": partition_count
             }));
         }
 
-        // In a real implementation, use the admin client to add partitions
-        // This is a placeholder implementation
-        let response = serde_json::json!({
-            "message": format!("Added {} partitions to topic {}", partition_count, topic_name),
-            "topic": topic_name,
-            "partitions_added": partition_count
-        });
-
-        Ok(response)
+        Err(AppError::NotImplemented(
+            "Partition changes are unavailable".into(),
+        ))
     }
 
     // Get detailed broker status
@@ -531,19 +391,7 @@ impl KafkaService {
         let mut client_config = self.build_client_config(&cluster);
         client_config.set("client.id", "mayyam-broker-status");
 
-        // Create a producer to get cluster metadata
-        let producer: FutureProducer = client_config.create().map_err(|e| {
-            AppError::ExternalService(format!("Failed to connect to Kafka cluster: {}", e))
-        })?;
-
-        // Get cluster metadata
-        let timeout = Duration::from_secs(10);
-        let metadata = producer
-            .client()
-            .fetch_metadata(None, timeout)
-            .map_err(|e| {
-                AppError::ExternalService(format!("Failed to fetch cluster metadata: {:?}", e))
-            })?;
+        let metadata = metadata::cluster(client_config).await?;
 
         let brokers = metadata
             .brokers()
@@ -553,7 +401,7 @@ impl KafkaService {
                     "id": broker.id(),
                     "host": broker.host(),
                     "port": broker.port(),
-                    "is_controller": false, // Would need additional API call to determine
+                    "is_controller": null,
                     "rack": null
                 })
             })
