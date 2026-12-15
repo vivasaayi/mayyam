@@ -90,30 +90,19 @@ impl Ec2DataPlane {
     ) -> Result<serde_json::Value, AppError> {
         let client = self.aws_service.create_ec2_client(aws_account_dto).await?;
 
-        // Mock implementation
-        let response = json!({
-            "instance_id": instance_id,
-            "instance_state": {
-                "code": 16,
-                "name": "running"
-            },
-            "system_status": {
-                "status": "ok",
-                "details": [{
-                    "name": "reachability",
-                    "status": "passed"
-                }]
-            },
-            "instance_status": {
-                "status": "ok",
-                "details": [{
-                    "name": "reachability",
-                    "status": "passed"
-                }]
-            }
-        });
-
-        Ok(response)
+        let result = client
+            .describe_instance_status()
+            .instance_ids(instance_id)
+            .include_all_instances(true)
+            .send()
+            .await
+            .map_err(|_| AppError::CloudProvider("EC2 status request failed".into()))?;
+        result
+            .instance_statuses()
+            .iter()
+            .find(|row| row.instance_id() == Some(instance_id))
+            .map(status_json)
+            .ok_or_else(|| AppError::NotFound("No EC2 instance status available".into()))
     }
 
     pub async fn get_instance_console_output(
@@ -121,31 +110,88 @@ impl Ec2DataPlane {
         aws_account_dto: &AwsAccountDto,
         instance_id: &str,
     ) -> Result<String, AppError> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
         let client = self.aws_service.create_ec2_client(aws_account_dto).await?;
-
-        // Mock implementation
-        Ok("Console output would appear here...".to_string())
+        let result = client
+            .get_console_output()
+            .instance_id(instance_id)
+            .send()
+            .await
+            .map_err(|_| AppError::CloudProvider("EC2 console request failed".into()))?;
+        let output = result
+            .output()
+            .ok_or_else(|| AppError::NotFound("No EC2 console output available".into()))?;
+        let decoded = STANDARD
+            .decode(output)
+            .map_err(|_| AppError::CloudProvider("Invalid console encoding".into()))?;
+        Ok(String::from_utf8_lossy(&decoded).into_owned())
     }
 
     pub async fn monitor_instances(
         &self,
-        aws_account_dto: &AwsAccountDto,
-        instance_ids: &[String],
+        _aws_account_dto: &AwsAccountDto,
+        _instance_ids: &[String],
     ) -> Result<Vec<(String, bool)>, AppError> {
-        let client = self.aws_service.create_ec2_client(aws_account_dto).await?;
-
-        // Mock implementation returning instance ID and monitoring state
-        Ok(instance_ids.iter().map(|id| (id.clone(), true)).collect())
+        Err(AppError::NotImplemented(
+            "EC2 monitoring changes are unavailable".into(),
+        ))
     }
 
     pub async fn unmonitor_instances(
         &self,
-        aws_account_dto: &AwsAccountDto,
-        instance_ids: &[String],
+        _aws_account_dto: &AwsAccountDto,
+        _instance_ids: &[String],
     ) -> Result<Vec<(String, bool)>, AppError> {
-        let client = self.aws_service.create_ec2_client(aws_account_dto).await?;
+        Err(AppError::NotImplemented(
+            "EC2 monitoring changes are unavailable".into(),
+        ))
+    }
+}
 
-        // Mock implementation returning instance ID and monitoring state
-        Ok(instance_ids.iter().map(|id| (id.clone(), false)).collect())
+fn status_json(row: &aws_sdk_ec2::types::InstanceStatus) -> serde_json::Value {
+    let checks = |summary: &aws_sdk_ec2::types::InstanceStatusSummary| {
+        json!({
+            "status":summary.status().map(|s|s.as_str()),
+            "details":summary.details().iter().map(|detail| json!({
+                "name":detail.name().map(|n|n.as_str()),
+                "status":detail.status().map(|s|s.as_str())
+            })).collect::<Vec<_>>()
+        })
+    };
+    json!({
+        "instance_id": row.instance_id(),
+        "instance_state":row.instance_state().map(|state| json!({"code":state.code(),"name":state.name().map(|n|n.as_str())})),
+        "system_status":row.system_status().map(checks),
+        "instance_status":row.instance_status().map(checks)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_sdk_ec2::types::{
+        InstanceState, InstanceStateName, InstanceStatus, InstanceStatusSummary, SummaryStatus,
+    };
+
+    #[test]
+    fn reports_impaired_checks_and_missing_evidence_without_inventing_health() {
+        let status = InstanceStatus::builder()
+            .instance_id("i-test")
+            .instance_state(
+                InstanceState::builder()
+                    .name(InstanceStateName::Stopped)
+                    .code(80)
+                    .build(),
+            )
+            .system_status(
+                InstanceStatusSummary::builder()
+                    .status(SummaryStatus::Impaired)
+                    .build(),
+            )
+            .build();
+        let result = status_json(&status);
+        assert_eq!(result["instance_state"]["name"], "stopped");
+        assert_eq!(result["system_status"]["status"], "impaired");
+        assert!(result["instance_status"].is_null());
     }
 }
