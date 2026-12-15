@@ -122,6 +122,15 @@ impl LlmProviderRepository {
         Ok(providers)
     }
 
+    pub async fn enabled_default(&self) -> Result<Option<LlmProviderModel>, AppError> {
+        Ok(LlmProvider::find()
+            .filter(llm_provider::Column::Enabled.eq(true))
+            .filter(llm_provider::Column::IsDefault.eq(true))
+            .order_by_asc(llm_provider::Column::Name)
+            .one(&*self.db)
+            .await?)
+    }
+
     pub async fn find_active(&self) -> Result<Vec<LlmProviderModel>, AppError> {
         let providers = LlmProvider::find()
             .filter(llm_provider::Column::Enabled.eq(true)) // Use enabled field instead of status

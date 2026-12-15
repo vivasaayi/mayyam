@@ -19,29 +19,49 @@ use aes_gcm::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use chrono::Utc;
 use rand::{rngs::OsRng, RngCore};
-use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, Set};
+use sea_orm::{ActiveModelTrait, ColumnTrait, DatabaseConnection, QueryFilter, Set};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::models::database::{
-    self, ActiveModel as DbConnectionActiveModel, Entity as DbConnection,
-    Model as DbConnectionModel,
+    self, ActiveModel as DbConnectionActiveModel, Model as DbConnectionModel,
 };
 
+mod selection;
+
 pub struct DatabaseRepository {
+    owner: Option<Uuid>,
     db: Arc<DatabaseConnection>,
     config: Config,
 }
 
 impl DatabaseRepository {
     pub fn new(db: Arc<DatabaseConnection>, config: Config) -> Self {
-        Self { db, config }
+        Self {
+            db,
+            config,
+            owner: None,
+        }
+    }
+
+    pub fn for_owner(mut self, id: Uuid) -> Self {
+        self.owner = Some(id);
+        self
+    }
+
+    pub async fn mysql_page(
+        &self,
+        cursor: Option<Uuid>,
+        limit: u64,
+    ) -> Result<Vec<DbConnectionModel>, AppError> {
+        Ok(selection::mysql_page(&self.db, cursor, limit).await?)
     }
 
     pub async fn find_by_id(&self, id: Uuid) -> Result<Option<DbConnectionModel>, AppError> {
-        let connection = DbConnection::find_by_id(id)
+        let connection = selection::scoped(self.owner)
+            .filter(database::Column::Id.eq(id))
             .one(&*self.db)
             .await
             .map_err(AppError::from)?;
@@ -50,7 +70,7 @@ impl DatabaseRepository {
     }
 
     pub async fn find_by_name(&self, name: &str) -> Result<Option<DbConnectionModel>, AppError> {
-        let connection = DbConnection::find()
+        let connection = selection::scoped(self.owner)
             .filter(database::Column::Name.eq(name))
             .one(&*self.db)
             .await
@@ -60,7 +80,7 @@ impl DatabaseRepository {
     }
 
     pub async fn find_all(&self) -> Result<Vec<DbConnectionModel>, AppError> {
-        let connections = DbConnection::find()
+        let connections = selection::scoped(self.owner)
             .all(&*self.db)
             .await
             .map_err(AppError::from)?;
@@ -72,7 +92,7 @@ impl DatabaseRepository {
         &self,
         connection_type: &str,
     ) -> Result<Vec<DbConnectionModel>, AppError> {
-        let connections = DbConnection::find()
+        let connections = selection::scoped(self.owner)
             .filter(database::Column::ConnectionType.eq(connection_type))
             .all(&*self.db)
             .await

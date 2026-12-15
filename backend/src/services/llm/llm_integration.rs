@@ -76,6 +76,9 @@ impl LlmIntegrationService {
             .await?
             .ok_or_else(|| AppError::NotFound("LLM provider not found".to_string()))?;
 
+        if !provider.enabled {
+            return Err(AppError::BadRequest("LLM provider is disabled".into()));
+        }
         match provider.provider_type.as_str() {
             "openai" => self.call_openai(&provider, request).await,
             "ollama" => self.call_ollama(&provider, request).await,

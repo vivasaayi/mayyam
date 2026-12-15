@@ -15,10 +15,8 @@
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::middleware::auth::Claims;
-use crate::repositories::database::DatabaseRepository;
 use crate::repositories::prompt_template::PromptTemplateRepository;
-use crate::services::analytics::mysql_analytics::MySqlAnalyticsService;
-use crate::services::analytics::postgres_analytics::postgres_analytics_service::PostgresAnalyticsService;
+use crate::services::database::triage;
 use crate::services::llm::interface::LlmRequestBuilder;
 use crate::services::llm::manager::{LlmGenerationRequest, UnifiedLlmManager};
 use crate::utils::database::connect_to_dynamic_database;
@@ -847,422 +845,75 @@ pub async fn answer_dynamodb_question(
 
 pub async fn analyze_database_triage(
     path: web::Path<(String, String)>,
-    db_repo: web::Data<Arc<DatabaseRepository>>,
+    db: web::Data<Arc<sea_orm::DatabaseConnection>>,
     prompt_repo: web::Data<Arc<PromptTemplateRepository>>,
     llm_service: web::Data<Arc<crate::services::llm::LlmIntegrationService>>,
     llm_provider_repo: web::Data<Arc<crate::repositories::llm_provider::LlmProviderRepository>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<HttpResponse, AppError> {
-    let (connection_id_str, workflow) = path.into_inner();
-
-    let connection_id = uuid::Uuid::parse_str(&connection_id_str)
-        .map_err(|_| AppError::BadRequest(format!("Invalid UUID: {}", connection_id_str)))?;
-
-    // 1. Get database connection details
-    let db_model = db_repo.find_by_id(connection_id).await?.ok_or_else(|| {
-        AppError::NotFound(format!("Database connection {} not found", connection_id))
-    })?;
-
-    if db_model.connection_type != "mysql" && db_model.connection_type != "postgres" {
-        return Err(AppError::BadRequest(
-            "Only MySQL and PostgreSQL triaging is supported at this time".to_string(),
-        ));
-    }
-
-    // 2. Connect to the dynamic database
-    let conn = connect_to_dynamic_database(&db_model, &config).await?;
-
-    // 3. Resolve prompt template name
-    let template_prefix = match db_model.connection_type.as_str() {
-        "mysql" => "MySQL",
-        "postgres" => "PostgreSQL",
-        _ => unreachable!(),
-    };
-
-    let template_suffix = match workflow.as_str() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+    let (id, workflow) = path.into_inner();
+    let id = uuid::Uuid::parse_str(&id)
+        .map_err(|_| AppError::BadRequest("Invalid connection ID".into()))?;
+    let suffix = match workflow.as_str() {
         "performance" => "performance_triage",
         "connection" => "connection_triage",
         "index" => "index_advisor",
-        _ => {
-            return Err(AppError::BadRequest(format!(
-                "Unsupported workflow: {}",
-                workflow
-            )))
-        }
+        _ => return Err(AppError::BadRequest("Unsupported triage workflow".into())),
     };
-
-    let template_name = format!("{}_{}", template_prefix, template_suffix);
-
-    // 4. Fetch prompt template
-    let template = prompt_repo
-        .search(&template_name)
+    let repo = super::database::accessible_connections(&db, &config, &claims)?;
+    let target = repo
+        .find_by_id(id)
         .await?
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
-            AppError::NotFound(format!("Prompt template '{}' not found", template_name))
-        })?;
-
-    // 5. Get triage context (metrics)
-    let metrics_json = match db_model.connection_type.as_str() {
-        "mysql" => {
-            let analytics_service = MySqlAnalyticsService::new((**config).clone());
-            analytics_service.get_triage_context(&conn).await?
-        }
-        "postgres" => {
-            let analytics_service = PostgresAnalyticsService::new((**config).clone());
-            analytics_service.get_triage_context(&conn).await?
-        }
-        _ => unreachable!(),
+        .ok_or_else(|| AppError::NotFound("Database connection not found".into()))?;
+    let engine = match target.connection_type.to_ascii_lowercase().as_str() {
+        "mysql" | "aurora-mysql" => "MySQL",
+        "postgres" | "postgresql" => "PostgreSQL",
+        _ => return Err(AppError::BadRequest("Unsupported database engine".into())),
     };
+    let evidence = timeout(Duration::from_secs(15), async {
+        let conn = connect_to_dynamic_database(&target, &config).await?;
+        triage::collect(&conn).await.map_err(AppError::Database)
+    })
+    .await
+    .map_err(|_| AppError::ExternalService("Triage collection timed out".into()))??;
 
-    // 6. Construct variables for the template
-    let variables = serde_json::json!({
-        "connection_name": db_model.name,
-        "host": db_model.host,
-        "database_name": db_model.database_name.unwrap_or_default(),
-        "metrics_json": metrics_json
-    });
-
-    // 7. Get default LLM provider
-    let provider = llm_provider_repo
-        .find_all()
-        .await?
-        .into_iter()
-        .find(|p| p.is_default)
-        .ok_or_else(|| AppError::BadRequest("No default LLM provider configured".to_string()))?;
-
-    // 8. Generate response using template
-    let response = llm_service
-        .generate_with_template(provider.id, template.id, Some(variables), None, None)
-        .await?;
-
-    Ok(HttpResponse::Ok().json(RdsAnalysisResponse {
-        format: "markdown".to_string(),
-        content: response.content,
-        related_questions: vec![
-            "Explain the top finding in more detail".to_string(),
-            "Generate SQL to fix the primary issue".to_string(),
-            "How can I monitor this metric better?".to_string(),
-        ],
-    }))
-}
-
-// Mock response content generators
-fn get_mock_memory_analysis() -> String {
-    r#"}"#.to_string()
-}
-
-fn get_mock_cpu_analysis() -> String {
-    r#"# CPU Usage Analysis
-
-## Current Status
-Your RDS instance is experiencing periodic CPU spikes, with an average utilization of 45% and peaks of 92%.
-
-## Findings
-- **Top CPU Consumers**: 
-  1. Query scans without proper indexes (35%)
-  2. Batch processing jobs (25%)
-  3. Reporting queries (20%)
-- **CPU Credit Balance**: Decreasing (t3 instance types only)
-- **CPU Throttling Events**: 2 in the past week
-
-## Recommendations
-1. **Query Optimization**: Add indexes for frequently run queries on tables: users, orders, products
-2. **Workload Distribution**: Schedule batch jobs during off-peak hours (currently running at 2PM daily)
-3. **Consider Upgrading Instance**: If consistently hitting >80% CPU, upgrade from t3 to m5 instance class
-
-## Monitoring Improvements
-Set up alerts for sustained CPU usage above 80% for more than 10 minutes."#.to_string()
-}
-
-fn get_mock_disk_analysis() -> String {
-    r#"# Disk Usage Analysis
-
-## Current Status
-Storage usage is at 68% of allocated capacity with a growth rate of approximately 2GB per week.
-
-## Performance Metrics
-- **Read IOPS**: Avg 120, Peak 550
-- **Write IOPS**: Avg 85, Peak 320
-- **Read Latency**: Avg 1.2ms
-- **Write Latency**: Avg 2.8ms
-
-## Top Storage Consumers
-1. Table 'order_history': 35% (142GB)
-2. Table 'product_catalog': 22% (89GB)
-3. Table 'user_activity_logs': 18% (73GB)
-
-## Recommendations
-1. **Archiving Strategy**: Implement data archiving for orders older than 12 months
-2. **Storage Optimization**: Consider partitioning the 'user_activity_logs' table by date
-3. **IOPS Management**: Current provisioned IOPS are sufficient, no changes needed
-4. **Monitoring**: Enable storage auto-scaling to prevent reaching capacity limits
-
-## Projected Growth
-At current growth rate, you will reach 85% capacity in approximately 14 weeks."#
-        .to_string()
-}
-
-fn get_mock_performance_analysis() -> String {
-    r#"# Comprehensive Performance Analysis
-
-## Overall Health Score: 72/100
-
-## Key Performance Indicators
-- **Response Time**: Avg 45ms (Acceptable)
-- **Throughput**: 1,250 queries/second (Good)
-- **Connection Utilization**: 65% of maximum (Healthy)
-- **Cache Hit Ratio**: 78% (Could be improved)
-- **Deadlocks**: 3 per day (Higher than recommended)
-
-## Critical Issues
-1. **Connection Spikes**: Experiencing periodic connection spikes that consume available connections
-2. **Inefficient Queries**: 5 queries identified with full table scans on large tables
-3. **Lock Contention**: Moderate contention on the 'orders' table during peak hours
-
-## Recommendations
-1. **Connection Pooling**: Implement or tune connection pooling in your application
-2. **Index Optimization**: Create composite indexes on (customer_id, order_date) for the orders table
-3. **Query Rewriting**: Rewrite the report queries to use CTEs instead of nested subqueries
-4. **Parameter Tuning**: Adjust max_connections to 200 (currently 100)
-5. **Monitoring**: Set up alerts for connection spikes and deadlocks
-
-## Long-term Strategic Recommendations
-Consider implementing read replicas for reporting workloads to offload the primary instance."#.to_string()
-}
-
-fn get_mock_slow_query_analysis() -> String {
-    r#"# Slow Query Analysis
-
-## Top 5 Slow Queries Identified
-
-### 1. Product Search Query (Avg: 2.8s)
-```sql
-SELECT p.*, c.name as category_name 
-FROM products p 
-JOIN categories c ON p.category_id = c.id
-WHERE p.name LIKE '%keyword%'
-ORDER BY p.popularity DESC
-```
-
-**Issue**: Full table scan with sorting
-**Recommendation**: Add full-text search index on products.name
-
-### 2. Order History Query (Avg: 1.9s)
-```sql
-SELECT o.*, oi.product_id, oi.quantity
-FROM orders o
-JOIN order_items oi ON o.id = oi.order_id
-WHERE o.customer_id = ?
-AND o.order_date BETWEEN ? AND ?
-```
-
-**Issue**: Missing index on order_date
-**Recommendation**: Add composite index on (customer_id, order_date)
-
-### 3. Dashboard Analytics Query (Avg: 3.5s)
-```sql
-SELECT 
-  DATE(created_at) as date,
-  COUNT(*) as order_count,
-  SUM(total_amount) as revenue
-FROM orders
-GROUP BY DATE(created_at)
-ORDER BY date DESC
-LIMIT 30
-```
-
-**Issue**: Function on indexed column prevents index usage
-**Recommendation**: Create a computed column or materialized view
-
-## Overall Recommendations
-1. Implement query caching for repeated analytical queries
-2. Review application ORM settings to prevent N+1 query patterns
-3. Consider creating read replicas for reporting and analytics workloads
-4. Schedule regular EXPLAIN ANALYZE on critical queries"#
-        .to_string()
-}
-
-fn get_mock_dynamodb_capacity_analysis() -> String {
-    r#"# Provisioned Capacity Analysis
-
-## Current Status
-Your DynamoDB table is using provisioned capacity mode with:
-- Read Capacity: 50 RCUs 
-- Write Capacity: 25 WCUs
-- AutoScaling: Enabled
-
-## Utilization Patterns
-- **Read Usage**: Averaging 35 RCUs (70%)
-  - Peak: 45 RCUs at 14:00 UTC
-  - Low: 12 RCUs at 02:00 UTC
-- **Write Usage**: Averaging 15 WCUs (60%)
-  - Peak: 22 WCUs at 15:30 UTC
-  - Low: 5 WCUs at 03:00 UTC
-
-## Throttling Events
-- Read Throttling: None
-- Write Throttling: 2 events in last 24h
-
-## Recommendations
-1. **Optimize AutoScaling**
-   - Increase minimum RCUs to 40 during business hours
-   - Adjust scale-out cooldown period to 60s
-2. **Consider On-Demand**
-   - Your utilization patterns suggest on-demand might be more cost-effective
-   - Estimated cost savings: 15%
-
-## Monitoring Improvements
-Set up CloudWatch alarms for:
-- Throttling events > 5 in 5 minutes
-- Sustained capacity above 80% for 15 minutes"#
-        .to_string()
-}
-
-fn get_mock_dynamodb_read_analysis() -> String {
-    r#"# Read Pattern Analysis
-
-## Query Patterns
-- 65% Query operations
-- 30% GetItem operations
-- 5% Scan operations
-
-## Top Access Patterns
-1. Query by userId + timestamp (45% of reads)
-2. GetItem by orderId (25% of reads)
-3. Scan with filter on status (5% of reads)
-
-## Performance Metrics
-- Average Query latency: 8ms
-- Average GetItem latency: 4ms
-- Average Scan latency: 250ms
-
-## Identified Issues
-1. **Frequent Table Scans**
-   - Weekly report query scanning entire table
-   - Consider creating a GSI for this access pattern
-2. **Hot Partition**
-   - High read activity on recent orders
-   - Consider caching frequently accessed items
-
-## Optimization Opportunities
-1. Create a GSI with status as partition key
-2. Implement DynamoDB Accelerator (DAX)
-3. Add TTL for old items
-4. Use Parallel Scan for large datasets"#
-        .to_string()
-}
-
-fn get_mock_dynamodb_write_analysis() -> String {
-    r#"# Write Pattern Analysis
-
-## Write Operation Distribution
-- PutItem: 45%
-- UpdateItem: 35%
-- BatchWriteItem: 20%
-
-## Peak Write Periods
-1. 14:00-16:00 UTC: Order processing spike
-2. 00:00-01:00 UTC: Batch updates
-3. 08:00-09:00 UTC: Morning rush
-
-## Performance Metrics
-- Average PutItem latency: 10ms
-- Average UpdateItem latency: 12ms
-- Average BatchWriteItem latency: 45ms
-
-## Write Efficiency
-- Successful BatchWrite operations: 98%
-- Average items per batch: 15
-- Write capacity consumption: 65%
-
-## Recommendations
-1. **Batch Operation Optimization**
-   - Increase batch size to 25 items
-   - Implement exponential backoff retry
-2. **Capacity Management**
-   - Schedule AutoScaling for known peak periods
-   - Consider reserved capacity"#
-        .to_string()
-}
-
-fn get_mock_dynamodb_hotspots_analysis() -> String {
-    r#"# Partition Hotspot Analysis
-
-## Current Hotspots
-1. **Recent Orders Partition**
-   - Partition key: current_date
-   - 45% of all operations
-   - Experiencing throttling during peak
-
-2. **Active Users Partition**
-   - Partition key: status=ACTIVE
-   - 30% of read operations
-   - Sub-optimal key distribution
-
-## Impact Assessment
-- Throttled requests: 150/day
-- Increased latency: +40ms during peaks
-- Affected operations: Mostly reads
-
-## Root Causes
-1. Temporal data clustering
-2. High-cardinality partition keys
-3. Uneven workload distribution
-
-## Recommendations
-1. **Partition Key Strategy**
-   - Add random suffix to high-volume dates
-   - Implement key randomization for active users
-2. **Data Access Patterns**
-   - Cache hot items in DAX
-   - Implement write sharding
-3. **Monitoring**
-   - Track PartitionCount metric
-   - Alert on throttling events"#
-        .to_string()
-}
-
-fn get_mock_dynamodb_cost_analysis() -> String {
-    r#"# Cost Optimization Analysis
-
-## Current Costs
-- Provisioned Capacity: $250/month
-- Data Storage: $75/month
-- Data Transfer: $45/month
-- Reserved Capacity: None
-
-## Usage Efficiency
-- Read Capacity: 62% utilized
-- Write Capacity: 58% utilized
-- Storage Growth: 15% monthly
-
-## Cost-Saving Opportunities
-
-### 1. Capacity Mode
-Switching to on-demand pricing could save 20%
-- Current cost: $250/month
-- Projected on-demand: $200/month
-- Risk: Spikes could increase costs
-
-### 2. Data Lifecycle
-Implement TTL for old data
-- Potential storage savings: 35%
-- Reduced backup costs
-- Improved query performance
-
-### 3. Reserved Capacity
-1-year commitment recommendations:
-- 40 RCUs: $180/month
-- 20 WCUs: $90/month
-- Total savings: ~30%
-
-## Action Plan
-1. Enable TTL immediately
-2. Test on-demand pricing for 2 weeks
-3. Review reserved capacity options
-4. Implement DAX for frequent queries"#
-        .to_string()
+    let mut content = evidence.summary();
+    let analysis = timeout(Duration::from_secs(30), async {
+        let Some(provider) = llm_provider_repo.enabled_default().await? else {return Ok(None)};
+        let Some(template) = prompt_repo.active_by_name(&format!("{engine}_{suffix}")).await? else {return Ok(None)};
+        if !template.prompt_template.contains("{{metrics_json}}") || template.prompt_template.len() > 16384 {
+            return Ok(None);
+        }
+        let prompt = template.prompt_template
+            .replace("{{connection_name}}", "selected connection")
+            .replace("{{host}}", "withheld")
+            .replace("{{database_name}}", "withheld")
+            .replace("{{metrics_json}}", &serde_json::to_string(&evidence)?);
+        let request = crate::services::llm::llm_integration::LlmRequest {
+            prompt,
+            system_prompt: Some("Explain only measured facts. Counters are cumulative, not rates. State missing evidence and recommend read-only validation. Never infer specific queries or indexes.".into()),
+            temperature: Some(0.1),
+            max_tokens: Some(800),
+            variables: None,
+        };
+        llm_service.generate_response(provider.id, request).await.map(|response| Some(response.content))
+    }).await;
+    match analysis {
+        Ok(Ok(Some(text))) if !text.trim().is_empty() && text.len() <= 32768 => {
+            content.push_str("\n\n### AI interpretation\n\n");
+            content.push_str(&text);
+        }
+        Ok(Ok(None)) => content.push_str("\n\nAI interpretation requires an enabled default provider and an active triage template."),
+        _ => content.push_str("\n\nAI interpretation unavailable. Only measured evidence is shown."),
+    }
+    Ok(HttpResponse::Ok()
+        .insert_header(("Cache-Control", "no-store"))
+        .json(RdsAnalysisResponse {
+            format: "markdown".into(),
+            content,
+            related_questions: vec![],
+        }))
 }

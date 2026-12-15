@@ -109,6 +109,9 @@ impl ResponseError for AppError {
                 HttpResponse::BadRequest().json(ErrorResponse::new(self))
             }
             AppError::NotFound(_) => HttpResponse::NotFound().json(ErrorResponse::new(self)),
+            AppError::NotImplemented(_) => {
+                HttpResponse::NotImplemented().json(ErrorResponse::new(self))
+            }
             AppError::Conflict(_) => HttpResponse::Conflict().json(ErrorResponse::new(self)),
             _ => HttpResponse::InternalServerError().json(ErrorResponse::new(self)),
         }

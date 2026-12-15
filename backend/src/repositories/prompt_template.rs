@@ -182,6 +182,16 @@ impl PromptTemplateRepository {
         Ok(())
     }
 
+    pub async fn active_by_name(&self, name: &str) -> Result<Option<Model>, AppError> {
+        Ok(Entity::find()
+            .filter(Column::Name.eq(name))
+            .filter(Column::IsActive.eq(true))
+            .order_by_desc(Column::UpdatedAt)
+            .order_by_asc(Column::Id)
+            .one(&self.db)
+            .await?)
+    }
+
     pub async fn search(&self, query: &str) -> Result<Vec<Model>, AppError> {
         Entity::find()
             .filter(

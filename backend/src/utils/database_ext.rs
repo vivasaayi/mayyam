@@ -15,9 +15,6 @@
 use async_trait::async_trait;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, Statement};
 
-// This is a simplified mock implementation for the purposes of the exercise
-// In a real app, you'd need to implement this properly with the actual SeaORM API
-
 #[async_trait]
 pub trait DatabaseConnectionExt {
     async fn query_one(&self, stmt: Statement) -> Result<QueryRow, DbErr>;
@@ -27,82 +24,49 @@ pub trait DatabaseConnectionExt {
 #[async_trait]
 impl DatabaseConnectionExt for DatabaseConnection {
     async fn query_one(&self, stmt: Statement) -> Result<QueryRow, DbErr> {
-        // This is a mock implementation
-        // In a real world scenario, you would use the actual SeaORM API to execute the query
-
-        // We're ignoring the result since this is a mock
-        let _ = self.execute_raw(stmt.clone()).await?;
-
-        // Create a mock row - this is just for demonstration
-        Ok(QueryRow { is_mock: true })
+        self.query_one_raw(stmt)
+            .await?
+            .map(QueryRow)
+            .ok_or_else(|| DbErr::RecordNotFound("No measurement returned".into()))
     }
 
     async fn query_all(&self, stmt: Statement) -> Result<Vec<QueryRow>, DbErr> {
-        // This is a mock implementation
-        // We're ignoring the result since this is a mock
-        let _ = self.execute_raw(stmt.clone()).await?;
-
-        // Return a vector with a single mock row - in reality you'd extract multiple rows
-        Ok(vec![QueryRow { is_mock: true }])
+        Ok(self
+            .query_all_raw(stmt)
+            .await?
+            .into_iter()
+            .map(QueryRow)
+            .collect())
     }
 }
 
-pub struct QueryRow {
-    is_mock: bool,
-}
+pub struct QueryRow(sea_orm::QueryResult);
 
 impl QueryRow {
-    pub fn try_get<T, S>(&self, _column: S) -> Result<T, DbErr>
-    where
-        T: Default + 'static,
-        S: AsRef<str>,
-    {
-        // This is a simplified mock implementation that always returns default values
-        // In a real implementation, you would extract values from the actual result
-        if self.is_mock {
-            if std::any::TypeId::of::<T>() == std::any::TypeId::of::<String>() {
-                // Return mock string for any string column
-                let mock_string = "mock_value".to_string();
-                let boxed = Box::new(mock_string);
-                unsafe {
-                    return Ok(*Box::from_raw(Box::into_raw(boxed) as *mut T));
-                }
-            } else if std::any::TypeId::of::<T>() == std::any::TypeId::of::<i64>() {
-                // Return 100 for any i64 column
-                let mock_i64 = 100_i64;
-                let boxed = Box::new(mock_i64);
-                unsafe {
-                    return Ok(*Box::from_raw(Box::into_raw(boxed) as *mut T));
-                }
-            } else if std::any::TypeId::of::<T>() == std::any::TypeId::of::<i32>() {
-                // Return 50 for any i32 column
-                let mock_i32 = 50_i32;
-                let boxed = Box::new(mock_i32);
-                unsafe {
-                    return Ok(*Box::from_raw(Box::into_raw(boxed) as *mut T));
-                }
-            } else if std::any::TypeId::of::<T>() == std::any::TypeId::of::<f64>() {
-                // Return 0.5 for any f64 column
-                let mock_f64 = 0.5_f64;
-                let boxed = Box::new(mock_f64);
-                unsafe {
-                    return Ok(*Box::from_raw(Box::into_raw(boxed) as *mut T));
-                }
-            } else if std::any::TypeId::of::<T>() == std::any::TypeId::of::<bool>() {
-                // Return true for any bool column
-                let mock_bool = true;
-                let boxed = Box::new(mock_bool);
-                unsafe {
-                    return Ok(*Box::from_raw(Box::into_raw(boxed) as *mut T));
-                }
-            } else {
-                // For other types just return default
-                Ok(T::default())
-            }
-        } else {
-            Err(DbErr::Custom(
-                "Not implemented: real database query functionality".to_string(),
-            ))
-        }
+    pub fn try_get<T: sea_orm::TryGetable, S: AsRef<str>>(&self, column: S) -> Result<T, DbErr> {
+        self.0.try_get("", column.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::{Database, DbBackend};
+
+    #[tokio::test]
+    async fn returns_actual_values_and_no_synthetic_rows() {
+        let db = Database::connect("sqlite::memory:").await.unwrap();
+        let sql = |text: &str| Statement::from_string(DbBackend::Sqlite, text.to_string());
+        let row = DatabaseConnectionExt::query_one(&db, sql("SELECT 27 AS hits"))
+            .await
+            .unwrap();
+        assert_eq!(row.try_get::<i64, _>("hits").unwrap(), 27);
+        assert!(row.try_get::<i64, _>("missing").is_err());
+        assert!(
+            DatabaseConnectionExt::query_all(&db, sql("SELECT 1 WHERE false"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

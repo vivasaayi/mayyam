@@ -86,6 +86,7 @@ pub struct MySQLConfig {
     pub username: String,
     pub password: String,
     pub database: String,
+    pub ssl_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

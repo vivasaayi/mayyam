@@ -12,16 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use chrono::{DateTime, Utc};
-use sea_orm::{DatabaseConnection, DbBackend, Statement};
-use std::collections::HashMap;
-use tracing;
+use crate::{
+    config::Config,
+    errors::AppError,
+    models::database::{ConnectionTestResult, DatabaseQueryRequest, DatabaseQueryResponse, Model},
+    services::postgres_schema_inventory,
+    utils::database::{connect_to_dynamic_database, probe},
+};
+use std::time::{Duration, Instant};
+use tokio::time::timeout;
 
-use crate::config::Config;
-use crate::errors::AppError;
-use crate::models::database::*;
-use crate::utils::database_ext::DatabaseConnectionExt;
-use serde_json;
+mod query;
+pub(crate) mod triage;
 
 pub struct DatabaseService {
     config: Config,
@@ -32,268 +34,61 @@ impl DatabaseService {
         Self { config }
     }
 
-    async fn execute_redis_query(
+    pub async fn execute_query(
         &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<(Vec<String>, Vec<serde_json::Value>), AppError> {
-        // Redis doesn't support SQL queries, so we'd interpret the query differently
-        // For example, "GET mykey" would execute the GET command for "mykey"
-        tracing::debug!(
-            "Would execute Redis command on {}:{}: {}",
-            conn_model.host,
-            conn_model.port,
-            query
-        );
-
-        if let Some(p) = params {
-            tracing::debug!("With parameters: {}", p);
+        target: &Model,
+        request: &DatabaseQueryRequest,
+    ) -> Result<DatabaseQueryResponse, AppError> {
+        if request.params.is_some() || request.analyze.unwrap_or(false) {
+            return Err(AppError::NotImplemented(
+                "Query parameters and ANALYZE are unavailable".into(),
+            ));
         }
-
-        // Mock implementation
-        let columns = vec!["key".to_string(), "value".to_string(), "type".to_string()];
-        let rows = vec![
-            serde_json::json!({"key": "test:1", "value": "value1", "type": "string"}),
-            serde_json::json!({"key": "test:2", "value": "[1,2,3]", "type": "list"}),
-        ];
-
-        Ok((columns, rows))
+        // The UI requests an optional plan on every SELECT. Leave it absent
+        // until the engine supplies a measured plan.
+        let conn = connect_to_dynamic_database(target, &self.config).await?;
+        timeout(Duration::from_secs(15), query::run(&conn, &request.query))
+            .await
+            .map_err(|_| AppError::ExternalService("Query timed out".into()))?
+            .map_err(|reason| AppError::BadRequest(reason.into()))
     }
 
-    async fn execute_opensearch_query(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<(Vec<String>, Vec<serde_json::Value>), AppError> {
-        // OpenSearch uses JSON query DSL
-        tracing::debug!(
-            "Would execute OpenSearch query on {}:{}/{}: {}",
-            conn_model.host,
-            conn_model.port,
-            conn_model.database_name.as_deref().unwrap_or("default"),
-            query
-        );
-
-        if let Some(p) = params {
-            tracing::debug!("With parameters: {}", p);
-        }
-
-        // Mock implementation
-        let columns = vec![
-            "_id".to_string(),
-            "_source".to_string(),
-            "_score".to_string(),
-        ];
-        let rows = vec![
-            serde_json::json!({"_id": "doc1", "_source": {"title": "Document 1", "content": "Sample content"}, "_score": 1.0}),
-            serde_json::json!({"_id": "doc2", "_source": {"title": "Document 2", "content": "Another example"}, "_score": 0.8}),
-        ];
-
-        Ok((columns, rows))
-    }
-
-    // Test connection to a database
     pub async fn test_connection(
         &self,
-        conn_model: &crate::models::database::Model,
+        conn_model: &Model,
     ) -> Result<ConnectionTestResult, AppError> {
-        use crate::utils::database::{connect_to_dynamic_database, test_database_connection};
-        use chrono::Utc;
-        use sea_orm::{ConnectionTrait, DbBackend, Statement};
-
-        let start_time = Utc::now();
-
-        let result = match conn_model.connection_type.as_str() {
-            "mysql" => {
-                // Test the actual MySQL connection
-                test_database_connection(conn_model, &self.config).await?;
-
-                // Get additional connection stats
-                let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
-
-                // Query MySQL for connection statistics
-                let _stats = ConnectionTrait::query_one_raw(
-                    &conn,
-                    Statement::from_string(
-                        DbBackend::MySql,
-                        "SHOW STATUS LIKE 'Max_used_connections'".to_string(),
-                    ),
-                )
-                .await
-                .map_err(AppError::Database)?;
-
-                let _version_result = ConnectionTrait::query_one_raw(
-                    &conn,
-                    Statement::from_string(
-                        DbBackend::MySql,
-                        "SELECT VERSION() as version".to_string(),
-                    ),
-                )
-                .await
-                .map_err(AppError::Database)?;
-
-                ConnectionStats {
-                    max_connections: 100, // Default MySQL max connections
-                    current_connections: 1,
-                    ssl_in_use: conn_model.ssl_mode.as_deref().unwrap_or("disabled") != "disabled",
-                    server_encoding: "UTF8".to_string(),
-                    server_version: "MySQL 8.0".to_string(), // Would extract from version_result
-                }
-            }
-            "postgres" | "postgresql" => {
-                // Test the actual PostgreSQL connection
-                test_database_connection(conn_model, &self.config).await?;
-
-                ConnectionStats {
-                    max_connections: 100,
-                    current_connections: 1,
-                    ssl_in_use: conn_model.ssl_mode.as_deref().unwrap_or("disable") != "disable",
-                    server_encoding: "UTF8".to_string(),
-                    server_version: "PostgreSQL".to_string(),
-                }
-            }
-            "redis" => {
-                // For Redis, we'd need a different connection approach
-                ConnectionStats {
-                    max_connections: 10000,
-                    current_connections: 1,
-                    ssl_in_use: false,
-                    server_encoding: "UTF8".to_string(),
-                    server_version: "Redis".to_string(),
-                }
-            }
-            "opensearch" => {
-                // For OpenSearch, we'd need HTTP client
-                ConnectionStats {
-                    max_connections: 0, // Not applicable
-                    current_connections: 1,
-                    ssl_in_use: true,
-                    server_encoding: "UTF8".to_string(),
-                    server_version: "OpenSearch".to_string(),
-                }
-            }
-            _ => {
-                return Err(AppError::BadRequest(format!(
-                    "Unsupported database type: {}",
-                    conn_model.connection_type
-                )))
-            }
-        };
-
-        let latency = (Utc::now() - start_time).num_milliseconds() as u64;
-
+        let start = Instant::now();
+        let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
+        let result = timeout(Duration::from_secs(10), probe::stats(&conn))
+            .await
+            .map_err(|_| AppError::ExternalService("Database status timed out".into()))??;
         Ok(ConnectionTestResult {
             success: true,
             message: format!(
                 "Successfully connected to {} database",
                 conn_model.connection_type
             ),
-            latency_ms: Some(latency),
+            latency_ms: Some(start.elapsed().as_millis() as u64),
             version_info: Some(result.server_version.clone()),
             connection_stats: Some(result),
         })
     }
 
-    // Get database schema information
-    pub async fn get_schema(
-        &self,
-        conn_model: &crate::models::database::Model,
-    ) -> Result<serde_json::Value, AppError> {
-        use crate::utils::database::connect_to_dynamic_database;
-        use sea_orm::{ConnectionTrait, DbBackend, Statement};
-
-        match conn_model.connection_type.as_str() {
-            "mysql" => {
-                // Connect to the actual MySQL database and get real schema
-                let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
-
-                // Get all tables in the database
-                let _tables_result = ConnectionTrait::query_all_raw(
-                    &conn,
-                    Statement::from_string(DbBackend::MySql, "SHOW TABLES".to_string()),
-                )
-                .await
-                .map_err(AppError::Database)?;
-
-                let mut tables = Vec::new();
-
-                for _table_row in _tables_result {
-                    // Get table name (this is simplified - you'd need to extract the actual table name)
-                    let table_name = "sample_table"; // In real implementation, extract from table_row
-
-                    // Get columns for this table
-                    let columns_query = format!("DESCRIBE {}", table_name);
-                    let _columns_result = ConnectionTrait::query_all_raw(
-                        &conn,
-                        Statement::from_string(DbBackend::MySql, columns_query),
-                    )
-                    .await
-                    .map_err(AppError::Database)?;
-
-                    let mut columns = Vec::new();
-                    for _col_row in _columns_result {
-                        // Extract column information (simplified)
-                        columns.push(serde_json::json!({
-                            "name": "id",
-                            "type": "int",
-                            "nullable": false,
-                            "default": null,
-                            "key": "PRI"
-                        }));
-                    }
-
-                    tables.push(serde_json::json!({
-                        "name": table_name,
-                        "columns": columns,
-                        "engine": "InnoDB"
-                    }));
+    pub async fn get_schema(&self, conn_model: &Model) -> Result<serde_json::Value, AppError> {
+        let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
+        timeout(Duration::from_secs(30), async {
+            match conn_model.connection_type.to_ascii_lowercase().as_str() {
+                "mysql" | "aurora-mysql" => {
+                    probe::mysql_schema(&conn).await.map_err(AppError::Database)
                 }
-
-                Ok(serde_json::json!({
-                    "database_name": conn_model.database_name,
-                    "tables": tables,
-                    "version": "8.0"
-                }))
+                "postgres" | "postgresql" => {
+                    let inventory = postgres_schema_inventory::collect(&conn).await?;
+                    serde_json::to_value(inventory).map_err(|e| AppError::Internal(e.to_string()))
+                }
+                _ => Err(AppError::BadRequest("Unsupported database type".into())),
             }
-            "postgres" | "postgresql" => {
-                let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
-                let inventory = crate::services::postgres_schema_inventory::collect(&conn).await?;
-                serde_json::to_value(inventory).map_err(|e| AppError::Internal(e.to_string()))
-            }
-            "redis" => {
-                // Redis doesn't have a schema in the traditional sense
-                // Return key patterns or database stats instead
-                Ok(serde_json::json!({
-                    "databases": 16,
-                    "key_patterns": ["user:*", "session:*", "cache:*"]
-                }))
-            }
-            "opensearch" => {
-                // For OpenSearch, return index mappings
-                Ok(serde_json::json!({
-                    "indices": [
-                        {
-                            "name": "products",
-                            "mappings": {
-                                "properties": {
-                                    "name": {"type": "text"},
-                                    "description": {"type": "text"},
-                                    "price": {"type": "float"},
-                                    "created_at": {"type": "date"}
-                                }
-                            }
-                        }
-                    ]
-                }))
-            }
-            _ => Err(AppError::BadRequest(format!(
-                "Unsupported database type: {}",
-                conn_model.connection_type
-            ))),
-        }
+        })
+        .await
+        .map_err(|_| AppError::ExternalService("Schema collection timed out".into()))?
     }
-
-    // This is a convenience method to analyze a database based on a connection model
 }

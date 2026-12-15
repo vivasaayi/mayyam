@@ -15,23 +15,18 @@
 use crate::config::Config;
 use crate::errors::AppError;
 use crate::models::database::{
-    ComputeMetrics, CostAnalysis, CostRecommendation, DatabaseAnalysis, DatabaseIssue,
-    DatabaseQueryResponse, FrequentQuery, IndexStats, IssueCategory, IssueSeverity,
-    PerformanceMetrics, QueryPlan, QueryPlanNode, QueryStatistics, ResourceCost, SlowQuery,
-    StorageMetrics, TableStats, TrendDirection,
+    DatabaseAnalysis, DatabaseIssue, FrequentQuery, IndexStats, IssueCategory, IssueSeverity,
+    PerformanceMetrics, QueryStatistics, SlowQuery, StorageMetrics, TableStats,
 };
-use crate::services::analytics::mysql_analytics::mysql_telemetry::MySqlTelemetryCollector;
-use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, QueryResult, Statement};
+use chrono::{DateTime, Utc};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use std::collections::HashMap;
 
-pub struct MySqlAnalyticsService {
-    config: Config,
-}
+pub struct MySqlAnalyticsService;
 
 impl MySqlAnalyticsService {
-    pub fn new(config: Config) -> Self {
-        Self { config }
+    pub fn new(_config: Config) -> Self {
+        Self
     }
 
     pub async fn analyze_database(
@@ -41,11 +36,6 @@ impl MySqlAnalyticsService {
         let query_stats = self.get_query_statistics(conn).await?;
         let performance_metrics = self.get_performance_metrics(conn).await?;
         let storage_metrics = self.get_storage_metrics(conn).await?;
-        let compute_metrics = self.get_compute_metrics(conn).await?;
-        let cost_analysis = self
-            .analyze_costs(conn, &storage_metrics, &compute_metrics)
-            .await?;
-
         let mut issues = Vec::new();
         self.analyze_performance_issues(conn, &query_stats, &performance_metrics, &mut issues)
             .await?;
@@ -56,54 +46,10 @@ impl MySqlAnalyticsService {
 
         Ok(DatabaseAnalysis {
             issues,
-            query_stats,
+            query_stats: Some(query_stats),
             performance_metrics,
-            cost_analysis,
+            cost_analysis: None, // Server statistics do not establish billing rates.
         })
-    }
-
-    pub async fn get_triage_context(
-        &self,
-        conn: &DatabaseConnection,
-    ) -> Result<serde_json::Value, AppError> {
-        let telemetry = MySqlTelemetryCollector::collect(conn).await?;
-        let query_stats = self.get_query_statistics(conn).await?;
-        let performance_metrics = self.get_performance_metrics(conn).await?;
-        let storage_metrics = self.get_storage_metrics(conn).await?;
-
-        // Include the legacy shape for current prompts/UI and add the richer evidence
-        // snapshot used by the MySQL babysitter workflow.
-        Ok(serde_json::json!({
-            "telemetry_snapshot": telemetry,
-            "evidence_guidance": {
-                "instruction": "Base recommendations only on telemetry_snapshot.findings and metric evidence. If evidence is missing, say what additional data is needed.",
-                "safe_mode": "Read-only recommendations only. Do not suggest destructive SQL without an explicit validation step."
-            },
-            "query_statistics": {
-                "total_queries": query_stats.total_queries,
-                "slow_queries": query_stats.slow_queries,
-                "avg_query_time_ms": query_stats.avg_query_time_ms,
-                "top_slow_queries": query_stats.top_slow_queries,
-                "frequent_queries": query_stats.frequent_queries,
-            },
-            "performance_metrics": {
-                "connection_count": performance_metrics.connection_count,
-                "active_sessions": performance_metrics.active_sessions,
-                "idle_sessions": performance_metrics.idle_sessions,
-                "buffer_hit_ratio": performance_metrics.buffer_hit_ratio,
-                "deadlocks": performance_metrics.deadlocks,
-                "blocked_queries": performance_metrics.blocked_queries,
-                "table_stats": performance_metrics.table_stats,
-                "index_stats": performance_metrics.index_stats,
-            },
-            "storage_metrics": {
-                "total_bytes": storage_metrics.total_bytes,
-                "user_data_bytes": storage_metrics.user_data_bytes,
-                "index_bytes": storage_metrics.index_bytes,
-                "free_space_bytes": storage_metrics.free_space_bytes,
-                "top_tables_by_size": storage_metrics.top_tables_by_size,
-            }
-        }))
     }
 
     async fn get_query_statistics(
@@ -112,8 +58,8 @@ impl MySqlAnalyticsService {
     ) -> Result<QueryStatistics, AppError> {
         const SUMMARY_SQL: &str = r#"
             SELECT
-                IFNULL(SUM(COUNT_STAR), 0) AS total_queries,
-                IFNULL(
+                CAST(IFNULL(SUM(COUNT_STAR), 0) AS SIGNED) AS total_queries,
+                CAST(IFNULL(
                     SUM(
                         CASE
                             WHEN AVG_TIMER_WAIT >= 1000000000000 THEN COUNT_STAR
@@ -121,10 +67,10 @@ impl MySqlAnalyticsService {
                         END
                     ),
                     0
-                ) AS slow_queries,
-                IFNULL(SUM(SUM_TIMER_WAIT) / NULLIF(SUM(COUNT_STAR), 0) / 1000000000, 0) AS avg_query_time_ms
+                ) AS SIGNED) AS slow_queries,
+                (IFNULL(SUM(SUM_TIMER_WAIT) / NULLIF(SUM(COUNT_STAR), 0) / 1000000000, 0) + 0e0) AS avg_query_time_ms
             FROM performance_schema.events_statements_summary_by_digest
-            WHERE DIGEST_TEXT IS NOT NULL
+            WHERE DIGEST_TEXT IS NOT NULL AND SCHEMA_NAME = DATABASE()
         "#;
 
         let summary_row = conn
@@ -170,11 +116,11 @@ impl MySqlAnalyticsService {
         const SLOW_QUERIES_SQL: &str = r#"
             SELECT
                 DIGEST_TEXT AS query_text,
-                IFNULL(AVG_TIMER_WAIT / 1000000000, 0) AS avg_time_ms,
-                COUNT_STAR AS exec_count,
-                MAX(LAST_SEEN) AS last_seen
+                (IFNULL(AVG_TIMER_WAIT / 1000000000, 0) + 0e0) AS avg_time_ms,
+                CAST(COUNT_STAR AS SIGNED) AS exec_count,
+                LAST_SEEN AS last_seen
             FROM performance_schema.events_statements_summary_by_digest
-            WHERE DIGEST_TEXT IS NOT NULL
+            WHERE DIGEST_TEXT IS NOT NULL AND SCHEMA_NAME = DATABASE()
             ORDER BY AVG_TIMER_WAIT DESC
             LIMIT 5
         "#;
@@ -199,14 +145,14 @@ impl MySqlAnalyticsService {
                 .try_get::<i64>("", "exec_count")
                 .map_err(AppError::Database)?;
             let last_seen = row
-                .try_get::<Option<NaiveDateTime>>("", "last_seen")
+                .try_get::<Option<DateTime<Utc>>>("", "last_seen")
                 .map_err(AppError::Database)?;
 
             results.push(SlowQuery {
                 query: truncate_query(query_text),
                 avg_execution_time_ms: avg_time_ms,
                 execution_count: exec_count,
-                last_execution: naive_to_utc(last_seen).unwrap_or_else(Utc::now),
+                last_execution: last_seen,
                 query_plan: None,
             });
         }
@@ -221,11 +167,11 @@ impl MySqlAnalyticsService {
         const FREQUENT_QUERIES_SQL: &str = r#"
             SELECT
                 DIGEST_TEXT AS query_text,
-                COUNT_STAR AS exec_count,
-                IFNULL((SUM_TIMER_WAIT / NULLIF(COUNT_STAR, 0)) / 1000000000, 0) AS avg_time_ms,
-                IFNULL(SUM_TIMER_WAIT / 1000000000, 0) AS total_time_ms
+                CAST(COUNT_STAR AS SIGNED) AS exec_count,
+                (IFNULL((SUM_TIMER_WAIT / NULLIF(COUNT_STAR, 0)) / 1000000000, 0) + 0e0) AS avg_time_ms,
+                (IFNULL(SUM_TIMER_WAIT / 1000000000, 0) + 0e0) AS total_time_ms
             FROM performance_schema.events_statements_summary_by_digest
-            WHERE DIGEST_TEXT IS NOT NULL
+            WHERE DIGEST_TEXT IS NOT NULL AND SCHEMA_NAME = DATABASE()
             ORDER BY COUNT_STAR DESC
             LIMIT 5
         "#;
@@ -270,22 +216,18 @@ impl MySqlAnalyticsService {
     ) -> Result<PerformanceMetrics, AppError> {
         const STATUS_SQL: &str = r#"
             SELECT
-                SUM(CASE WHEN VARIABLE_NAME = 'Threads_connected' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS threads_connected,
-                SUM(CASE WHEN VARIABLE_NAME = 'Threads_running' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS threads_running,
-                SUM(CASE WHEN VARIABLE_NAME = 'Innodb_buffer_pool_read_requests' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS buffer_read_requests,
-                SUM(CASE WHEN VARIABLE_NAME = 'Innodb_buffer_pool_reads' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS buffer_reads,
-                SUM(CASE WHEN VARIABLE_NAME = 'Innodb_deadlocks' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS deadlocks,
-                SUM(CASE WHEN VARIABLE_NAME = 'Uptime' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS uptime_seconds,
-                SUM(CASE WHEN VARIABLE_NAME = 'Innodb_buffer_pool_bytes_data' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS buffer_bytes_data
+                CAST(SUM(CASE WHEN VARIABLE_NAME = 'Threads_connected' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS SIGNED) AS threads_connected,
+                CAST(SUM(CASE WHEN VARIABLE_NAME = 'Threads_running' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS SIGNED) AS threads_running,
+                CAST(SUM(CASE WHEN VARIABLE_NAME = 'Innodb_buffer_pool_read_requests' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS SIGNED) AS buffer_read_requests,
+                CAST(SUM(CASE WHEN VARIABLE_NAME = 'Innodb_buffer_pool_reads' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS SIGNED) AS buffer_reads,
+                CAST(SUM(CASE WHEN VARIABLE_NAME = 'Innodb_deadlocks' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS SIGNED) AS deadlocks
             FROM performance_schema.global_status
             WHERE VARIABLE_NAME IN (
                 'Threads_connected',
                 'Threads_running',
                 'Innodb_buffer_pool_read_requests',
                 'Innodb_buffer_pool_reads',
-                'Innodb_deadlocks',
-                'Uptime',
-                'Innodb_buffer_pool_bytes_data'
+                'Innodb_deadlocks'
             )
         "#;
 
@@ -317,13 +259,6 @@ impl MySqlAnalyticsService {
         let deadlocks = status_row
             .try_get::<i64>("", "deadlocks")
             .map_err(AppError::Database)?;
-        let uptime_seconds = status_row
-            .try_get::<i64>("", "uptime_seconds")
-            .map_err(AppError::Database)?;
-        let buffer_bytes_data = status_row
-            .try_get::<i64>("", "buffer_bytes_data")
-            .unwrap_or(0);
-
         let buffer_hit_ratio = if buffer_read_requests > 0 {
             1.0 - (buffer_reads as f64 / buffer_read_requests as f64)
         } else {
@@ -380,18 +315,21 @@ impl MySqlAnalyticsService {
         const TABLE_STATS_SQL: &str = r#"
             SELECT
                 t.TABLE_NAME,
-                t.TABLE_ROWS,
-                t.DATA_LENGTH,
-                t.INDEX_LENGTH,
-                t.DATA_FREE,
-                t.UPDATE_TIME,
-                io.COUNT_READ,
-                io.COUNT_WRITE
+                CAST(t.TABLE_ROWS AS SIGNED) AS TABLE_ROWS,
+                CAST(t.DATA_LENGTH AS SIGNED) AS DATA_LENGTH,
+                CAST(t.INDEX_LENGTH AS SIGNED) AS INDEX_LENGTH,
+                io.unindexed_fetches,
+                io.indexed_fetches
             FROM information_schema.tables t
-            LEFT JOIN performance_schema.table_io_waits_summary_by_table io
-                ON io.OBJECT_SCHEMA = t.TABLE_SCHEMA
-               AND io.OBJECT_NAME = t.TABLE_NAME
-            WHERE t.TABLE_SCHEMA = DATABASE()
+            LEFT JOIN (
+                SELECT OBJECT_SCHEMA, OBJECT_NAME,
+                    CAST(SUM(CASE WHEN INDEX_NAME IS NULL THEN COUNT_FETCH ELSE 0 END) AS SIGNED) AS unindexed_fetches,
+                    CAST(SUM(CASE WHEN INDEX_NAME IS NOT NULL THEN COUNT_FETCH ELSE 0 END) AS SIGNED) AS indexed_fetches
+                FROM performance_schema.table_io_waits_summary_by_index_usage
+                WHERE OBJECT_SCHEMA = DATABASE()
+                GROUP BY OBJECT_SCHEMA, OBJECT_NAME
+            ) io ON io.OBJECT_SCHEMA = t.TABLE_SCHEMA AND io.OBJECT_NAME = t.TABLE_NAME
+            WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
             ORDER BY (t.DATA_LENGTH + t.INDEX_LENGTH) DESC
             LIMIT 50
         "#;
@@ -412,29 +350,20 @@ impl MySqlAnalyticsService {
             let table_rows = row.try_get::<i64>("", "TABLE_ROWS").unwrap_or(0);
             let data_length = row.try_get::<i64>("", "DATA_LENGTH").unwrap_or(0);
             let index_length = row.try_get::<i64>("", "INDEX_LENGTH").unwrap_or(0);
-            let data_free = row.try_get::<i64>("", "DATA_FREE").unwrap_or(0);
-            let update_time = row
-                .try_get::<Option<NaiveDateTime>>("", "UPDATE_TIME")
-                .unwrap_or(None);
-            let count_read = row
-                .try_get::<Option<i64>>("", "COUNT_READ")
-                .map_err(AppError::Database)?
-                .unwrap_or(0);
-            let count_write = row
-                .try_get::<Option<i64>>("", "COUNT_WRITE")
-                .map_err(AppError::Database)?
-                .unwrap_or(0);
-
             stats.push(TableStats {
                 name: table_name,
                 size_bytes: data_length + index_length,
                 total_rows: table_rows,
-                sequential_scans: count_read,
-                index_scans: count_write,
+                sequential_scans: row
+                    .try_get::<Option<i64>>("", "unindexed_fetches")?
+                    .unwrap_or(0),
+                index_scans: row
+                    .try_get::<Option<i64>>("", "indexed_fetches")?
+                    .unwrap_or(0),
                 live_row_count: table_rows,
                 dead_row_count: 0,
                 last_vacuum: None,
-                last_analyze: update_time.map(|ts| Utc.from_utc_datetime(&ts)),
+                last_analyze: None,
             });
         }
 
@@ -451,8 +380,8 @@ impl MySqlAnalyticsService {
                 s.INDEX_NAME,
                 MAX(CASE WHEN s.NON_UNIQUE = 0 THEN 1 ELSE 0 END) AS is_unique,
                 MAX(CASE WHEN s.INDEX_NAME = 'PRIMARY' THEN 1 ELSE 0 END) AS is_primary,
-                IFNULL(u.COUNT_READ, 0) AS idx_reads,
-                IFNULL(u.COUNT_STAR, 0) AS idx_access
+                CAST(IFNULL(MAX(u.COUNT_READ), 0) AS SIGNED) AS idx_reads,
+                CAST(IFNULL(MAX(u.COUNT_STAR), 0) AS SIGNED) AS idx_access
             FROM information_schema.statistics s
             LEFT JOIN performance_schema.table_io_waits_summary_by_index_usage u
                 ON u.OBJECT_SCHEMA = s.TABLE_SCHEMA
@@ -493,11 +422,7 @@ impl MySqlAnalyticsService {
                 is_primary,
                 index_scans: idx_reads,
                 rows_fetched: idx_access,
-                unused_since: if idx_reads == 0 {
-                    Some(Utc::now() - chrono::Duration::days(30))
-                } else {
-                    None
-                },
+                unused_since: None,
             });
         }
 
@@ -634,25 +559,6 @@ impl MySqlAnalyticsService {
         storage_metrics: &StorageMetrics,
         issues: &mut Vec<DatabaseIssue>,
     ) -> Result<(), AppError> {
-        if storage_metrics.total_bytes > 0 {
-            let free_ratio =
-                storage_metrics.free_space_bytes as f64 / storage_metrics.total_bytes as f64;
-            if free_ratio < 0.10 {
-                issues.push(DatabaseIssue {
-                    severity: IssueSeverity::High,
-                    category: IssueCategory::Storage,
-                    title: "Storage nearly full".to_string(),
-                    description: format!(
-                        "Only {:.2}% free space remains in the schema.",
-                        free_ratio * 100.0
-                    ),
-                    recommendation:
-                        "Plan a storage expansion or purge/archive historical data to reclaim space.".to_string(),
-                    affected_objects: vec![],
-                });
-            }
-        }
-
         if let Some((table, size)) = storage_metrics
             .top_tables_by_size
             .iter()
@@ -678,23 +584,28 @@ impl MySqlAnalyticsService {
             }
         }
 
-        let high_fragmentation: Vec<String> = metrics
+        let unindexed_reads: Vec<String> = metrics
             .table_stats
             .iter()
-            .filter(|table| table.sequential_scans > (table.index_scans * 10))
+            .filter(|table| {
+                table.sequential_scans > 1000
+                    && table.sequential_scans > table.index_scans.saturating_mul(10)
+            })
             .map(|table| table.name.clone())
             .collect();
 
-        if !high_fragmentation.is_empty() {
+        if !unindexed_reads.is_empty() {
             issues.push(DatabaseIssue {
                 severity: IssueSeverity::Medium,
                 category: IssueCategory::Storage,
-                title: "Tables suffering from heavy full scans".to_string(),
+                title: "Review unindexed table reads".to_string(),
                 description:
-                    "Several tables are read predominantly via full scans, indicating possible missing indexes.".to_string(),
+                    "Unindexed row fetches exceed indexed fetches by more than ten to one."
+                        .to_string(),
                 recommendation:
-                    "Review query access patterns on the listed tables and add appropriate indexes.".to_string(),
-                affected_objects: high_fragmentation,
+                    "Review query access patterns on the listed tables and add appropriate indexes."
+                        .to_string(),
+                affected_objects: unindexed_reads,
             });
         }
 
@@ -914,385 +825,16 @@ impl MySqlAnalyticsService {
         Ok(())
     }
 
-    async fn execute_mysql_query(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<(Vec<String>, Vec<serde_json::Value>), AppError> {
-        use crate::utils::database::connect_to_dynamic_database;
-        use sea_orm::{ConnectionTrait, DbBackend, Statement};
-
-        tracing::debug!(
-            "Executing MySQL query on {}:{}/{}: {}",
-            conn_model.host,
-            conn_model.port,
-            conn_model.database_name.as_deref().unwrap_or(""),
-            query
-        );
-
-        if let Some(p) = params {
-            tracing::debug!("With parameters: {}", p);
-        }
-
-        // Connect to the actual MySQL database
-        let conn = connect_to_dynamic_database(conn_model, &self.config).await?;
-
-        // Execute the query
-        let result = conn
-            .query_all_raw(Statement::from_string(DbBackend::MySql, query.to_string()))
-            .await
-            .map_err(AppError::Database)?;
-
-        let mut columns = Vec::new();
-        let mut rows = Vec::new();
-
-        if !result.is_empty() {
-            // Check if this is a data-returning query
-            let is_data_query = query.to_lowercase().trim().starts_with("select")
-                || query.to_lowercase().trim().starts_with("show")
-                || query.to_lowercase().trim().starts_with("describe")
-                || query.to_lowercase().trim().starts_with("desc")
-                || query.to_lowercase().trim().starts_with("explain");
-
-            if is_data_query {
-                // Get column names - try to infer from query structure or use defaults
-                columns = self.get_column_names_for_query(query, conn_model);
-
-                // Extract data for each row
-                for row in &result {
-                    let mut row_data = serde_json::Map::new();
-
-                    // Try to extract values by index since column names might not work
-                    for (index, col_name) in columns.iter().enumerate() {
-                        let value = self.extract_value_by_index(row, index);
-                        row_data.insert(col_name.clone(), value);
-                    }
-
-                    rows.push(serde_json::Value::Object(row_data));
-                }
-            } else {
-                // Non-data queries (INSERT, UPDATE, DELETE, etc.)
-                columns = vec!["result".to_string()];
-                rows = vec![serde_json::json!({"result": "Query executed successfully"})];
-            }
-        } else {
-            // Handle empty results
-            if query.to_lowercase().trim().starts_with("select") {
-                columns = vec!["message".to_string()];
-                rows = vec![
-                    serde_json::json!({"message": "Query executed successfully - no rows returned"}),
-                ];
-            } else {
-                columns = vec!["result".to_string()];
-                rows = vec![serde_json::json!({"result": "Query executed successfully"})];
-            }
-        }
-
-        Ok((columns, rows))
-    }
-
-    fn get_column_names_for_query(
-        &self,
-        query: &str,
-        conn_model: &crate::models::database::Model,
-    ) -> Vec<String> {
-        // First try to parse column names from SELECT query
-        if let Some(parsed_cols) = self.parse_select_columns(query) {
-            return parsed_cols;
-        }
-
-        // Fall back to query-specific defaults
-        self.get_query_specific_columns(query, conn_model)
-    }
-
-    fn extract_value_by_index(
-        &self,
-        row: &sea_orm::QueryResult,
-        index: usize,
-    ) -> serde_json::Value {
-        // Try to extract value by index - generate potential column names based on index
-        let potential_names = vec![
-            index.to_string(),
-            format!("column_{}", index),
-            format!("col_{}", index),
-            format!("{}", index + 1), // 1-based indexing
-        ];
-
-        for name in potential_names {
-            // Use the correct SeaORM syntax: try_get("", "column_name") for raw queries
-            if let Ok(val) = row.try_get::<String>("", &name) {
-                return serde_json::Value::String(val);
-            } else if let Ok(val) = row.try_get::<Option<String>>("", &name) {
-                return match val {
-                    Some(s) => serde_json::Value::String(s),
-                    None => serde_json::Value::Null,
-                };
-            } else if let Ok(val) = row.try_get::<i64>("", &name) {
-                return serde_json::Value::Number(serde_json::Number::from(val));
-            } else if let Ok(val) = row.try_get::<Option<i64>>("", &name) {
-                return match val {
-                    Some(n) => serde_json::Value::Number(serde_json::Number::from(n)),
-                    None => serde_json::Value::Null,
-                };
-            } else if let Ok(val) = row.try_get::<i32>("", &name) {
-                return serde_json::Value::Number(serde_json::Number::from(val));
-            } else if let Ok(val) = row.try_get::<Option<i32>>("", &name) {
-                return match val {
-                    Some(n) => serde_json::Value::Number(serde_json::Number::from(n)),
-                    None => serde_json::Value::Null,
-                };
-            } else if let Ok(val) = row.try_get::<f64>("", &name) {
-                return serde_json::Number::from_f64(val)
-                    .map(serde_json::Value::Number)
-                    .unwrap_or(serde_json::Value::Null);
-            } else if let Ok(val) = row.try_get::<Option<f64>>("", &name) {
-                return match val {
-                    Some(f) => serde_json::Number::from_f64(f)
-                        .map(serde_json::Value::Number)
-                        .unwrap_or(serde_json::Value::Null),
-                    None => serde_json::Value::Null,
-                };
-            } else if let Ok(val) = row.try_get::<bool>("", &name) {
-                return serde_json::Value::Bool(val);
-            } else if let Ok(val) = row.try_get::<Option<bool>>("", &name) {
-                return match val {
-                    Some(b) => serde_json::Value::Bool(b),
-                    None => serde_json::Value::Null,
-                };
-            }
-        }
-
-        // If all else fails, return a placeholder that shows we tried
-        serde_json::Value::String(format!("column_{}_value", index))
-    }
-
-    fn parse_select_columns(&self, query: &str) -> Option<Vec<String>> {
-        let query_lower = query.to_lowercase();
-        if let Some(select_pos) = query_lower.find("select") {
-            if let Some(from_pos) = query_lower.find("from") {
-                let select_part = query[select_pos + 6..from_pos].trim();
-
-                if select_part == "*" {
-                    return None; // Let caller handle wildcard
-                }
-
-                let columns = select_part
-                    .split(',')
-                    .map(|s| {
-                        let clean = s.trim();
-                        // Handle aliases (AS keyword or space-separated)
-                        if let Some(as_pos) = clean.to_lowercase().rfind(" as ") {
-                            clean[as_pos + 4..].trim().to_string()
-                        } else {
-                            // Extract base column name, removing functions and table prefixes
-                            let parts: Vec<&str> = clean.split_whitespace().collect();
-                            if parts.len() > 1 && !parts.last().unwrap().contains('(') {
-                                // Last part is likely an alias
-                                parts.last().unwrap().to_string()
-                            } else {
-                                // Extract column name from first part
-                                let col_part = parts[0];
-                                if let Some(dot_pos) = col_part.rfind('.') {
-                                    col_part[dot_pos + 1..].to_string()
-                                } else {
-                                    // Remove function calls like COUNT(), MAX(), etc.
-                                    if let Some(paren_pos) = col_part.find('(') {
-                                        if col_part.ends_with(')') {
-                                            let func_name = &col_part[..paren_pos];
-                                            format!("{}(...)", func_name)
-                                        } else {
-                                            col_part.to_string()
-                                        }
-                                    } else {
-                                        col_part.to_string()
-                                    }
-                                }
-                            }
-                        }
-                    })
-                    .collect();
-
-                return Some(columns);
-            }
-        }
-        None
-    }
-
-    fn get_query_specific_columns(
-        &self,
-        query: &str,
-        conn_model: &crate::models::database::Model,
-    ) -> Vec<String> {
-        let query_lower = query.to_lowercase();
-        let query_trim = query_lower.trim();
-
-        if query_trim.starts_with("show tables") {
-            let db_name = conn_model.database_name.as_deref().unwrap_or("mysql");
-            vec![format!("Tables_in_{}", db_name)]
-        } else if query_trim.starts_with("show databases") {
-            vec!["Database".to_string()]
-        } else if query_trim.starts_with("describe ") || query_trim.starts_with("desc ") {
-            vec![
-                "Field".to_string(),
-                "Type".to_string(),
-                "Null".to_string(),
-                "Key".to_string(),
-                "Default".to_string(),
-                "Extra".to_string(),
-            ]
-        } else if query_trim.starts_with("show variables") {
-            vec!["Variable_name".to_string(), "Value".to_string()]
-        } else if query_trim.starts_with("show status") {
-            vec!["Variable_name".to_string(), "Value".to_string()]
-        } else if query_trim.starts_with("show processlist") {
-            vec![
-                "Id".to_string(),
-                "User".to_string(),
-                "Host".to_string(),
-                "db".to_string(),
-                "Command".to_string(),
-                "Time".to_string(),
-                "State".to_string(),
-                "Info".to_string(),
-            ]
-        } else {
-            // Generic fallback - try to determine number of columns
-            vec![
-                "column_0".to_string(),
-                "column_1".to_string(),
-                "column_2".to_string(),
-            ]
-        }
-    }
-
-    fn extract_value_by_name(
-        &self,
-        row: &sea_orm::QueryResult,
-        col_name: &str,
-    ) -> serde_json::Value {
-        // Try different data types for the given column name
-        // SeaORM QueryResult expects try_get("table_alias", "column_name") but for raw queries, we use empty string for table alias
-        if let Ok(val) = row.try_get::<String>("", col_name) {
-            serde_json::Value::String(val)
-        } else if let Ok(val) = row.try_get::<Option<String>>("", col_name) {
-            match val {
-                Some(s) => serde_json::Value::String(s),
-                None => serde_json::Value::Null,
-            }
-        } else if let Ok(val) = row.try_get::<i64>("", col_name) {
-            serde_json::Value::Number(serde_json::Number::from(val))
-        } else if let Ok(val) = row.try_get::<Option<i64>>("", col_name) {
-            match val {
-                Some(n) => serde_json::Value::Number(serde_json::Number::from(n)),
-                None => serde_json::Value::Null,
-            }
-        } else if let Ok(val) = row.try_get::<i32>("", col_name) {
-            serde_json::Value::Number(serde_json::Number::from(val))
-        } else if let Ok(val) = row.try_get::<Option<i32>>("", col_name) {
-            match val {
-                Some(n) => serde_json::Value::Number(serde_json::Number::from(n)),
-                None => serde_json::Value::Null,
-            }
-        } else if let Ok(val) = row.try_get::<f64>("", col_name) {
-            serde_json::Number::from_f64(val)
-                .map(serde_json::Value::Number)
-                .unwrap_or(serde_json::Value::Null)
-        } else if let Ok(val) = row.try_get::<Option<f64>>("", col_name) {
-            match val {
-                Some(f) => serde_json::Number::from_f64(f)
-                    .map(serde_json::Value::Number)
-                    .unwrap_or(serde_json::Value::Null),
-                None => serde_json::Value::Null,
-            }
-        } else if let Ok(val) = row.try_get::<bool>("", col_name) {
-            serde_json::Value::Bool(val)
-        } else if let Ok(val) = row.try_get::<Option<bool>>("", col_name) {
-            match val {
-                Some(b) => serde_json::Value::Bool(b),
-                None => serde_json::Value::Null,
-            }
-        } else {
-            // If all else fails, try to extract as a raw value using indexes
-            tracing::warn!(
-                "Could not extract value for column '{}', returning placeholder",
-                col_name
-            );
-            serde_json::Value::String(format!("Unable to extract: {}", col_name))
-        }
-    }
-
-    async fn analyze_costs(
-        &self,
-        conn: &DatabaseConnection,
-        storage_metrics: &StorageMetrics,
-        compute_metrics: &ComputeMetrics,
-    ) -> Result<CostAnalysis, AppError> {
-        let storage_cost = ResourceCost {
-            current_usage: storage_metrics.total_bytes as f64,
-            unit: "GB".to_string(),
-            cost_per_unit: 0.10, // Example cost per GB
-            total_cost: (storage_metrics.total_bytes as f64 / 1024.0 / 1024.0 / 1024.0) * 0.10,
-            trending: if storage_metrics.growth_rate > 0.0 {
-                TrendDirection::Increasing
-            } else if storage_metrics.growth_rate < 0.0 {
-                TrendDirection::Decreasing
-            } else {
-                TrendDirection::Stable
-            },
-        };
-
-        let compute_cost = ResourceCost {
-            current_usage: compute_metrics.cpu_usage,
-            unit: "vCPU hours".to_string(),
-            cost_per_unit: 0.05,
-            total_cost: compute_metrics.cpu_usage * 0.05,
-            trending: TrendDirection::Stable,
-        };
-
-        let network_cost = ResourceCost {
-            current_usage: 0.0,
-            unit: "GB".to_string(),
-            cost_per_unit: 0.09,
-            total_cost: 0.0,
-            trending: TrendDirection::Stable,
-        };
-
-        let backup_cost = ResourceCost {
-            current_usage: storage_metrics.total_bytes as f64,
-            unit: "GB".to_string(),
-            cost_per_unit: 0.05,
-            total_cost: (storage_metrics.total_bytes as f64 / 1024.0 / 1024.0 / 1024.0) * 0.05,
-            trending: TrendDirection::Stable,
-        };
-
-        let total_monthly_cost = storage_cost.total_cost
-            + compute_cost.total_cost
-            + network_cost.total_cost
-            + backup_cost.total_cost;
-
-        Ok(CostAnalysis {
-            storage_cost,
-            compute_cost,
-            network_cost,
-            backup_cost,
-            total_monthly_cost,
-            cost_recommendations: self
-                .generate_cost_recommendations(conn, storage_metrics)
-                .await?,
-        })
-    }
-
     async fn get_storage_metrics(
         &self,
         conn: &DatabaseConnection,
     ) -> Result<StorageMetrics, AppError> {
         const STORAGE_SQL: &str = r#"
             SELECT
-                IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS total_bytes,
-                IFNULL(SUM(DATA_LENGTH), 0) AS data_bytes,
-                IFNULL(SUM(INDEX_LENGTH), 0) AS index_bytes,
-                IFNULL(SUM(DATA_FREE), 0) AS free_bytes
+                CAST(IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS SIGNED) AS total_bytes,
+                CAST(IFNULL(SUM(DATA_LENGTH), 0) AS SIGNED) AS data_bytes,
+                CAST(IFNULL(SUM(INDEX_LENGTH), 0) AS SIGNED) AS index_bytes,
+                CAST(IFNULL(SUM(DATA_FREE), 0) AS SIGNED) AS free_bytes
             FROM information_schema.tables
             WHERE TABLE_SCHEMA = DATABASE()
         "#;
@@ -1324,7 +866,7 @@ impl MySqlAnalyticsService {
         const TOP_TABLES_SQL: &str = r#"
             SELECT
                 TABLE_NAME,
-                DATA_LENGTH + INDEX_LENGTH AS total_size
+                CAST(DATA_LENGTH + INDEX_LENGTH AS SIGNED) AS total_size
             FROM information_schema.tables
             WHERE TABLE_SCHEMA = DATABASE()
             ORDER BY total_size DESC
@@ -1360,324 +902,6 @@ impl MySqlAnalyticsService {
             top_tables_by_size: top_tables,
         })
     }
-
-    async fn get_compute_metrics(
-        &self,
-        conn: &DatabaseConnection,
-    ) -> Result<ComputeMetrics, AppError> {
-        const COMPUTE_SQL: &str = r#"
-            SELECT
-                SUM(CASE WHEN VARIABLE_NAME = 'Threads_running' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS threads_running,
-                SUM(CASE WHEN VARIABLE_NAME = 'Threads_connected' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS threads_connected,
-                SUM(CASE WHEN VARIABLE_NAME = 'Uptime' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS uptime_seconds
-            FROM performance_schema.global_status
-            WHERE VARIABLE_NAME IN ('Threads_running', 'Threads_connected', 'Uptime')
-        "#;
-
-        const MEMORY_SQL: &str = r#"
-            SELECT
-                SUM(CASE WHEN VARIABLE_NAME = 'innodb_buffer_pool_size' THEN CAST(VARIABLE_VALUE AS UNSIGNED) ELSE 0 END) AS buffer_pool_size
-            FROM performance_schema.global_variables
-            WHERE VARIABLE_NAME = 'innodb_buffer_pool_size'
-        "#;
-
-        let compute_row = conn
-            .query_one_raw(Statement::from_string(
-                DbBackend::MySql,
-                COMPUTE_SQL.to_string(),
-            ))
-            .await
-            .map_err(AppError::Database)?
-            .ok_or_else(|| AppError::Internal("Unable to retrieve compute metrics".to_string()))?;
-
-        let memory_row = conn
-            .query_one_raw(Statement::from_string(
-                DbBackend::MySql,
-                MEMORY_SQL.to_string(),
-            ))
-            .await
-            .unwrap_or(None);
-
-        let threads_running = compute_row
-            .try_get::<i64>("", "threads_running")
-            .map_err(AppError::Database)?;
-        let threads_connected = compute_row
-            .try_get::<i64>("", "threads_connected")
-            .map_err(AppError::Database)?;
-        let uptime_seconds = compute_row
-            .try_get::<i64>("", "uptime_seconds")
-            .map_err(AppError::Database)?;
-
-        let buffer_pool_size = memory_row
-            .and_then(|row| row.try_get::<i64>("", "buffer_pool_size").ok())
-            .unwrap_or(0);
-
-        Ok(ComputeMetrics {
-            cpu_usage: threads_running as f64,
-            memory_usage_bytes: buffer_pool_size,
-            active_connections: threads_connected as i32,
-            uptime_seconds: uptime_seconds as f64,
-        })
-    }
-
-    async fn generate_cost_recommendations(
-        &self,
-        conn: &DatabaseConnection,
-        storage_metrics: &StorageMetrics,
-    ) -> Result<Vec<CostRecommendation>, AppError> {
-        let mut recommendations = Vec::new();
-
-        if storage_metrics.free_space_bytes as f64 > storage_metrics.total_bytes as f64 * 0.25 {
-            recommendations.push(CostRecommendation {
-                title: "High free space detected".to_string(),
-                description: "A significant portion of allocated storage is unused. Review table bloat and consider reclaiming space using OPTIMIZE TABLE or adjusting storage provisioning.".to_string(),
-                estimated_savings: (storage_metrics.free_space_bytes as f64 / 1024.0 / 1024.0
-                    / 1024.0)
-                    * 0.10,
-                implementation_effort: "Low".to_string(),
-                priority: "Medium".to_string(),
-            });
-        }
-
-        // Recommend reviewing tables with excessive fragmentation
-        const FRAGMENTED_TABLES_SQL: &str = r#"
-            SELECT
-                TABLE_NAME,
-                DATA_LENGTH + INDEX_LENGTH AS total_size,
-                DATA_FREE AS free_space
-            FROM information_schema.tables
-            WHERE TABLE_SCHEMA = DATABASE()
-              AND DATA_FREE > 0
-            ORDER BY free_space DESC
-            LIMIT 5
-        "#;
-
-        if let Ok(rows) = conn
-            .query_all_raw(Statement::from_string(
-                DbBackend::MySql,
-                FRAGMENTED_TABLES_SQL.to_string(),
-            ))
-            .await
-        {
-            for row in rows {
-                let table_name = row
-                    .try_get::<String>("", "TABLE_NAME")
-                    .map_err(AppError::Database)?;
-                let free_space: i64 = row.try_get("", "free_space").map_err(AppError::Database)?;
-                let total_size: i64 = row.try_get("", "total_size").map_err(AppError::Database)?;
-                if free_space > 0 && total_size > 0 {
-                    recommendations.push(CostRecommendation {
-                        title: format!("Optimize table {}", table_name),
-                        description: format!(
-                            "Table {} has approximately {:.2}%% free space. Running OPTIMIZE TABLE can reclaim unused storage.",
-                            table_name,
-                            (free_space as f64 / total_size as f64) * 100.0
-                        ),
-                        estimated_savings: (free_space as f64 / 1024.0 / 1024.0 / 1024.0) * 0.10,
-                        implementation_effort: "Medium".to_string(),
-                        priority: "High".to_string(),
-                    });
-                }
-            }
-        }
-
-        Ok(recommendations)
-    }
-
-    pub async fn execute_query(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<DatabaseQueryResponse, AppError> {
-        // Implement connection logic based on connection type
-        let start_time = Utc::now();
-        let (columns, rows) = match conn_model.connection_type.as_str() {
-            "postgres" => {
-                self.execute_postgres_query(conn_model, query, params)
-                    .await?
-            }
-            "mysql" => self.execute_mysql_query(conn_model, query, params).await?,
-            "redis" => self.execute_redis_query(conn_model, query, params).await?,
-            "opensearch" => {
-                self.execute_opensearch_query(conn_model, query, params)
-                    .await?
-            }
-            _ => {
-                return Err(AppError::BadRequest(format!(
-                    "Unsupported database type: {}",
-                    conn_model.connection_type
-                )))
-            }
-        };
-
-        let execution_time = (Utc::now() - start_time).num_milliseconds() as u64;
-        let row_count = rows.len();
-
-        Ok(DatabaseQueryResponse {
-            columns,
-            rows,
-            execution_time_ms: execution_time,
-            row_count,
-            query_plan: None,
-        })
-    }
-
-    async fn execute_postgres_query(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<(Vec<String>, Vec<serde_json::Value>), AppError> {
-        // Mock implementation for PostgreSQL queries
-        tracing::debug!(
-            "Would execute PostgreSQL query on {}:{}/{}: {}",
-            conn_model.host,
-            conn_model.port,
-            conn_model.database_name.as_deref().unwrap_or(""),
-            query
-        );
-
-        if let Some(p) = params {
-            tracing::debug!("With parameters: {}", p);
-        }
-
-        // Mock implementation
-        let columns = vec!["id".to_string(), "name".to_string(), "value".to_string()];
-        let rows = vec![
-            serde_json::json!({"id": 1, "name": "PostgreSQL Item 1", "value": 100}),
-            serde_json::json!({"id": 2, "name": "PostgreSQL Item 2", "value": 200}),
-        ];
-
-        Ok((columns, rows))
-    }
-
-    async fn execute_redis_query(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<(Vec<String>, Vec<serde_json::Value>), AppError> {
-        // Mock implementation for Redis queries
-        tracing::debug!(
-            "Would execute Redis command on {}:{}: {}",
-            conn_model.host,
-            conn_model.port,
-            query
-        );
-
-        if let Some(p) = params {
-            tracing::debug!("With parameters: {}", p);
-        }
-
-        // Mock implementation
-        let columns = vec!["key".to_string(), "value".to_string()];
-        let rows = vec![
-            serde_json::json!({"key": "redis:key1", "value": "Redis value 1"}),
-            serde_json::json!({"key": "redis:key2", "value": "Redis value 2"}),
-        ];
-
-        Ok((columns, rows))
-    }
-
-    async fn execute_opensearch_query(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<(Vec<String>, Vec<serde_json::Value>), AppError> {
-        // Mock implementation for OpenSearch queries
-        tracing::debug!(
-            "Would execute OpenSearch query on {}:{}: {}",
-            conn_model.host,
-            conn_model.port,
-            query
-        );
-
-        if let Some(p) = params {
-            tracing::debug!("With parameters: {}", p);
-        }
-
-        // Mock implementation
-        let columns = vec![
-            "_id".to_string(),
-            "_score".to_string(),
-            "_source".to_string(),
-        ];
-        let rows = vec![
-            serde_json::json!({"_id": "doc1", "_score": 1.5, "_source": {"title": "OpenSearch Document 1"}}),
-            serde_json::json!({"_id": "doc2", "_score": 1.2, "_source": {"title": "OpenSearch Document 2"}}),
-        ];
-
-        Ok((columns, rows))
-    }
-
-    // Execute a query with EXPLAIN plan
-    pub async fn execute_query_with_explain(
-        &self,
-        conn_model: &crate::models::database::Model,
-        query: &str,
-        params: Option<&serde_json::Value>,
-    ) -> Result<DatabaseQueryResponse, AppError> {
-        // First get regular query results
-        let mut response = self.execute_query(conn_model, query, params).await?;
-
-        // Only PostgreSQL and MySQL support EXPLAIN
-        match conn_model.connection_type.as_str() {
-            "postgres" => {
-                // Execute EXPLAIN command
-                let explain_query = format!("EXPLAIN (FORMAT JSON) {}", query);
-                let (_columns, rows) = self
-                    .execute_postgres_query(conn_model, &explain_query, params)
-                    .await?;
-
-                if !rows.is_empty() && rows[0].is_object() {
-                    // In a real implementation, you would parse the JSON plan into your QueryPlan structure
-                    // Here we're just creating a simplified example plan
-                    response.query_plan = Some(QueryPlan {
-                        plan_type: "PostgreSQL".to_string(),
-                        total_cost: 0.0, // Would be extracted from the actual plan
-                        planning_time_ms: 0.0,
-                        execution_time_ms: response.execution_time_ms as f64,
-                        nodes: vec![QueryPlanNode {
-                            node_type: "Root".to_string(),
-                            actual_rows: response.row_count as i64,
-                            plan_rows: response.row_count as i64,
-                            actual_time_ms: response.execution_time_ms as f64,
-                            total_cost: 0.0,
-                            description: "Query Plan Root".to_string(),
-                            children: Vec::new(),
-                        }],
-                    });
-                }
-            }
-            "mysql" => {
-                // For MySQL, we'd use a different EXPLAIN syntax
-                // But for now, just use the same mock plan for simplicity
-                response.query_plan = Some(QueryPlan {
-                    plan_type: "MySQL".to_string(),
-                    total_cost: 0.0,
-                    planning_time_ms: 0.0,
-                    execution_time_ms: response.execution_time_ms as f64,
-                    nodes: vec![QueryPlanNode {
-                        node_type: "Root".to_string(),
-                        actual_rows: response.row_count as i64,
-                        plan_rows: response.row_count as i64,
-                        actual_time_ms: response.execution_time_ms as f64,
-                        total_cost: 0.0,
-                        description: "MySQL Query Plan".to_string(),
-                        children: Vec::new(),
-                    }],
-                });
-            }
-            _ => {
-                // Other database types don't support EXPLAIN
-                // Just return the query results as is
-            }
-        }
-
-        Ok(response)
-    }
 }
 
 fn truncate_query(query: String) -> String {
@@ -1689,8 +913,4 @@ fn truncate_query(query: String) -> String {
     } else {
         query
     }
-}
-
-fn naive_to_utc(value: Option<NaiveDateTime>) -> Option<DateTime<Utc>> {
-    value.map(|dt| Utc.from_utc_datetime(&dt))
 }

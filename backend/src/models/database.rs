@@ -100,9 +100,9 @@ pub struct QueryPlanNode {
 #[derive(Debug, Serialize)]
 pub struct DatabaseAnalysis {
     pub issues: Vec<DatabaseIssue>,
-    pub query_stats: QueryStatistics,
+    pub query_stats: Option<QueryStatistics>,
     pub performance_metrics: PerformanceMetrics,
-    pub cost_analysis: CostAnalysis,
+    pub cost_analysis: Option<CostAnalysis>,
 }
 
 #[derive(Debug, Serialize)]
@@ -148,7 +148,7 @@ pub struct SlowQuery {
     pub query: String,
     pub avg_execution_time_ms: f64,
     pub execution_count: i64,
-    pub last_execution: DateTime<Utc>,
+    pub last_execution: Option<DateTime<Utc>>,
     pub query_plan: Option<QueryPlan>,
 }
 

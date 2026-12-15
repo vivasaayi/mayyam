@@ -17,10 +17,10 @@ use actix_web::{web, HttpResponse};
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     let scope = web::scope("/api/ai")
-        .route("/analyze", web::post().to(analyze_data))
-        .route("/generate", web::post().to(generate_content))
-        .route("/summary", web::post().to(generate_summary))
-        .route("/explain", web::post().to(explain_data))
+        .route("/analyze", web::post().to(unsupported))
+        .route("/generate", web::post().to(unsupported))
+        .route("/summary", web::post().to(unsupported))
+        .route("/explain", web::post().to(unsupported))
         .route("/chat", web::post().to(ai::chat))
         .route("/chat/stream", web::post().to(ai::chat_stream))
         .route(
@@ -43,47 +43,29 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(scope);
 }
 
-async fn analyze_data() -> HttpResponse {
-    HttpResponse::Ok().json(serde_json::json!({
-        "message": "This endpoint will analyze data using AI",
-        "analysis": {
-            "trends": [
-                {
-                    "name": "Increasing latency",
-                    "confidence": 0.95,
-                    "details": "System latency has increased by 23% over the last hour"
-                },
-                {
-                    "name": "Memory usage spike",
-                    "confidence": 0.87,
-                    "details": "Memory usage spiked at 2:15 PM"
-                }
-            ],
-            "recommendations": [
-                "Investigate database query performance",
-                "Consider scaling up the service"
-            ]
+async fn unsupported() -> HttpResponse {
+    HttpResponse::NotImplemented().json(serde_json::json!({
+        "error": "NOT_IMPLEMENTED",
+        "message": "This operation has no configured analysis workflow."
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{http::StatusCode, test, App};
+
+    #[actix_web::test]
+    async fn unsupported_endpoints_never_return_sample_evidence() {
+        let app = test::init_service(App::new().configure(configure)).await;
+        for route in ["analyze", "generate", "summary", "explain"] {
+            let req = test::TestRequest::post()
+                .uri(&format!("/api/ai/{route}"))
+                .to_request();
+            assert_eq!(
+                test::call_service(&app, req).await.status(),
+                StatusCode::NOT_IMPLEMENTED
+            );
         }
-    }))
-}
-
-async fn generate_content() -> HttpResponse {
-    HttpResponse::Ok().json(serde_json::json!({
-        "message": "This endpoint will generate content using AI",
-        "content": "Here is an example of AI-generated content based on your prompt."
-    }))
-}
-
-async fn generate_summary() -> HttpResponse {
-    HttpResponse::Ok().json(serde_json::json!({
-        "message": "This endpoint will generate a summary of data using AI",
-        "summary": "This system experienced increased load during peak hours (9AM-11AM). There were 3 error spikes during this period, with the longest lasting 12 minutes. Overall system health is good with 99.95% availability."
-    }))
-}
-
-async fn explain_data() -> HttpResponse {
-    HttpResponse::Ok().json(serde_json::json!({
-        "message": "This endpoint will explain complex data using AI",
-        "explanation": "The database latency increased because of a blocking query that was initiated at 10:15 AM. This query was accessing a table without proper indexing, causing full table scans. The issue resolved after the query completed at 10:27 AM."
-    }))
+    }
 }

@@ -47,6 +47,8 @@ impl MySqlTelemetryPoller {
 
     pub async fn start(self: Arc<Self>) {
         let mut ticker = interval(TokioDuration::from_secs(self.interval_seconds));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut cursor = None;
         info!(
             interval_seconds = self.interval_seconds,
             max_connections_per_cycle = self.max_connections_per_cycle,
@@ -55,66 +57,43 @@ impl MySqlTelemetryPoller {
 
         loop {
             ticker.tick().await;
-            if let Err(error) = self.poll_once().await {
+            if let Err(error) = self.poll_once(&mut cursor).await {
                 error!(error = %error, "MySQL telemetry poller cycle failed");
             }
         }
     }
 
-    async fn poll_once(&self) -> Result<(), String> {
+    async fn poll_once(&self, cursor: &mut Option<uuid::Uuid>) -> Result<(), String> {
         let database_repo = DatabaseRepository::new(self.db.clone(), self.config.clone());
         let telemetry_repo = MySqlTelemetrySnapshotRepository::new(self.db.clone());
-        let connections = database_repo
-            .find_all()
+        let mysql_connections = database_repo
+            .mysql_page(*cursor, self.max_connections_per_cycle as u64)
             .await
-            .map_err(|e| format!("Failed to list database connections: {}", e))?;
-
-        let mysql_connections = connections
-            .into_iter()
-            .filter(|connection| {
-                let connection_type = connection.connection_type.to_lowercase();
-                connection_type == "mysql" || connection_type == "aurora-mysql"
-            })
-            .take(self.max_connections_per_cycle);
-
-        let mut attempted = 0usize;
+            .map_err(|_| "Failed to list telemetry targets".to_owned())?;
+        let attempted = mysql_connections.len();
         let mut persisted = 0usize;
-
         for connection in mysql_connections {
-            attempted += 1;
-            match connect_to_dynamic_database(&connection, &self.config).await {
-                Ok(dynamic_conn) => match MySqlTelemetryCollector::collect(&dynamic_conn).await {
-                    Ok(snapshot) => {
-                        if let Err(error) = telemetry_repo
-                            .create_from_snapshot(connection.id, &snapshot)
-                            .await
-                        {
-                            warn!(
-                                connection_id = %connection.id,
-                                connection_name = %connection.name,
-                                error = %error,
-                                "Failed to persist scheduled MySQL telemetry snapshot"
-                            );
-                        } else {
-                            persisted += 1;
-                        }
-                    }
-                    Err(error) => {
-                        warn!(
-                            connection_id = %connection.id,
-                            connection_name = %connection.name,
-                            error = %error,
-                            "Failed to collect scheduled MySQL telemetry"
-                        );
-                    }
-                },
-                Err(error) => {
-                    warn!(
-                        connection_id = %connection.id,
-                        connection_name = %connection.name,
-                        error = %error,
-                        "Failed to connect for scheduled MySQL telemetry"
-                    );
+            *cursor = Some(connection.id);
+            let sample = async {
+                let conn = connect_to_dynamic_database(&connection, &self.config)
+                    .await
+                    .map_err(|_| "connect")?;
+                let snapshot = MySqlTelemetryCollector::collect(&conn)
+                    .await
+                    .map_err(|_| "collect")?;
+                telemetry_repo
+                    .create_from_snapshot(connection.id, &snapshot)
+                    .await
+                    .map_err(|_| "persist")?;
+                Ok::<_, &'static str>(())
+            };
+            match tokio::time::timeout(TokioDuration::from_secs(30), sample)
+                .await
+                .unwrap_or(Err("timeout"))
+            {
+                Ok(()) => persisted += 1,
+                Err(stage) => {
+                    warn!(connection_id = %connection.id, stage, "Scheduled MySQL telemetry failed");
                 }
             }
         }

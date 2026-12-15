@@ -269,17 +269,38 @@ pub struct MySqlInventoryQuery {
     pub pillar: Option<String>,
 }
 
+pub(super) fn accessible_connections(
+    db: &web::Data<Arc<DatabaseConnection>>,
+    config: &web::Data<Config>,
+    claims: &Claims,
+) -> Result<DatabaseRepository, AppError> {
+    let user_id =
+        Uuid::parse_str(&claims.sub).map_err(|_| AppError::Auth("Invalid user identity".into()))?;
+    let repo = DatabaseRepository::new(db.get_ref().clone(), config.get_ref().clone());
+    if claims.roles.iter().any(|role| role == "admin")
+        && !(crate::middleware::session::managed() && crate::middleware::session::secure())
+    {
+        Ok(repo)
+    } else {
+        Ok(repo.for_owner(user_id))
+    }
+}
+
 pub async fn execute_query(
+    path: web::Path<Uuid>,
     query_req: web::Json<DatabaseQueryRequest>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     // Get the database connection details
     let conn_id = uuid::Uuid::parse_str(&query_req.connection_id)
         .map_err(|e| AppError::BadRequest(format!("Invalid UUID: {}", e)))?;
+    if conn_id != path.into_inner() {
+        return Err(AppError::BadRequest("Connection IDs must match".into()));
+    }
     let conn_model = db_repo.find_by_id(conn_id).await?.ok_or_else(|| {
         AppError::NotFound(format!(
             "Database connection not found: {}",
@@ -287,17 +308,9 @@ pub async fn execute_query(
         ))
     })?;
 
-    // Execute the query with analysis if requested
-    let analytics = MySqlAnalyticsService::new(config.get_ref().clone());
-    let result = if query_req.explain.unwrap_or(false) {
-        analytics
-            .execute_query_with_explain(&conn_model, &query_req.query, query_req.params.as_ref())
-            .await?
-    } else {
-        analytics
-            .execute_query(&conn_model, &query_req.query, query_req.params.as_ref())
-            .await?
-    };
+    let result = DatabaseService::new(config.get_ref().clone())
+        .execute_query(&conn_model, &query_req)
+        .await?;
 
     Ok(HttpResponse::Ok().json(result))
 }
@@ -306,9 +319,9 @@ pub async fn analyze_database(
     path: web::Path<String>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     // Get the database connection details to check if it exists
     let conn_id = uuid::Uuid::parse_str(&path.into_inner())
@@ -318,26 +331,16 @@ pub async fn analyze_database(
         .await?
         .ok_or_else(|| AppError::NotFound("Database connection not found".to_string()))?;
 
-    // Log that we're analyzing the connection for debugging purposes
-    tracing::info!("Analyzing database connection: {}", conn_model.name);
-
-    let connection_type = conn_model.connection_type.to_lowercase();
-    let analysis = match connection_type.as_str() {
-        "mysql" => {
-            let analytics = MySqlAnalyticsService::new(config.get_ref().clone());
-            let dynamic_conn = connect_to_dynamic_database(&conn_model, config.get_ref()).await?;
-            analytics.analyze_database(&dynamic_conn).await
+    let conn = connect_to_dynamic_database(&conn_model, config.get_ref()).await?;
+    let analysis = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        match conn_model.connection_type.to_ascii_lowercase().as_str() {
+            "mysql" | "aurora-mysql" => MySqlAnalyticsService.analyze_database(&conn).await,
+            "postgres" | "postgresql" => PostgresAnalyticsService.analyze_database(&conn).await,
+            _ => Err(AppError::BadRequest("Unsupported database engine".into())),
         }
-        "postgres" => {
-            let analytics = PostgresAnalyticsService::new(config.get_ref().clone());
-            let dynamic_conn = connect_to_dynamic_database(&conn_model, config.get_ref()).await?;
-            analytics.analyze_database(&dynamic_conn).await
-        }
-        other => Err(AppError::BadRequest(format!(
-            "Unsupported database type for analysis: {}",
-            other
-        ))),
-    }?;
+    })
+    .await
+    .map_err(|_| AppError::ExternalService("Database analysis timed out".into()))??;
 
     Ok(HttpResponse::Ok().json(analysis))
 }
@@ -4884,12 +4887,11 @@ fn parse_postgres_inventory_pillars(
 pub async fn list_connections(
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
     let mut connections = db_repo.find_all().await?;
     if crate::middleware::session::managed() && crate::middleware::session::secure() {
-        connections.retain(|item| item.created_by.to_string() == _claims.sub);
         for item in &mut connections {
             item.username = None;
         }
@@ -4902,9 +4904,9 @@ pub async fn get_connection(
     path: web::Path<String>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     let conn_id = uuid::Uuid::parse_str(&path.into_inner())
         .map_err(|e| AppError::BadRequest(format!("Invalid UUID: {}", e)))?;
@@ -4937,9 +4939,9 @@ pub async fn update_connection(
     connection: web::Json<CreateDatabaseConnectionRequest>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     // Update the database connection
     let conn_id = uuid::Uuid::parse_str(&path.into_inner())
@@ -4953,9 +4955,9 @@ pub async fn delete_connection(
     path: web::Path<String>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     // Delete the database connection
     let conn_id = uuid::Uuid::parse_str(&path.into_inner())
@@ -4969,10 +4971,10 @@ pub async fn test_connection(
     path: web::Path<String>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
     let db_service = DatabaseService::new(config.get_ref().clone());
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     // Get the database connection details
     let conn_id = uuid::Uuid::parse_str(&path.into_inner())
@@ -4992,10 +4994,10 @@ pub async fn get_schema(
     path: web::Path<String>,
     db_pool: web::Data<Arc<DatabaseConnection>>,
     config: web::Data<Config>,
-    _claims: web::ReqData<Claims>,
+    claims: web::ReqData<Claims>,
 ) -> Result<impl Responder, AppError> {
     let db_service = DatabaseService::new(config.get_ref().clone());
-    let db_repo = DatabaseRepository::new(db_pool.get_ref().clone(), config.get_ref().clone());
+    let db_repo = accessible_connections(&db_pool, &config, &claims)?;
 
     // Get the database connection details
     let conn_id = uuid::Uuid::parse_str(&path.into_inner())
@@ -5009,4 +5011,81 @@ pub async fn get_schema(
     let schema = db_service.get_schema(&conn).await?;
 
     Ok(HttpResponse::Ok().json(schema))
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use actix_web::{dev::Service, http::StatusCode, test, App, HttpMessage};
+    use sea_orm::{Database, Schema};
+    use serde_json::json;
+
+    #[actix_web::test]
+    async fn private_connections_are_scoped_and_query_ids_must_match() {
+        let db = Arc::new(Database::connect("sqlite::memory:").await.unwrap());
+        let backend = db.get_database_backend();
+        db.execute_raw(backend.build(
+            &Schema::new(backend).create_table_from_entity(crate::models::database::Entity),
+        ))
+        .await
+        .unwrap();
+        let config = Config::default();
+        let owner = Uuid::new_v4();
+        let payload =
+            json!({"name":"test","connection_type":"mysql","host":"localhost","port":3306});
+        let row = DatabaseRepository::new(db.clone(), config.clone())
+            .create(&serde_json::from_value(payload.clone()).unwrap(), owner)
+            .await
+            .unwrap();
+        let claims = Claims {
+            sub: Uuid::new_v4().to_string(),
+            username: "other".into(),
+            email: None,
+            roles: vec![],
+            exp: i64::MAX,
+            iat: 0,
+        };
+        let app = test::init_service(
+            App::new()
+                .wrap_fn(move |req, srv| {
+                    req.extensions_mut().insert(claims.clone());
+                    srv.call(req)
+                })
+                .app_data(web::Data::new(db))
+                .app_data(web::Data::new(config))
+                .configure(crate::api::routes::database::configure),
+        )
+        .await;
+        let base = format!("/api/databases/{}", row.id);
+        let list: serde_json::Value = test::call_and_read_body_json(
+            &app,
+            test::TestRequest::get().uri("/api/databases").to_request(),
+        )
+        .await;
+        assert_eq!(list, json!([]));
+        for req in [
+            test::TestRequest::get().uri(&base),
+            test::TestRequest::get().uri(&format!("{base}/schema")),
+            test::TestRequest::get().uri(&format!("{base}/analyze")),
+            test::TestRequest::post().uri(&format!("{base}/test")),
+            test::TestRequest::post()
+                .uri(&format!("{base}/query"))
+                .set_json(json!({"connection_id":row.id,"query":"SELECT 1"})),
+            test::TestRequest::put().uri(&base).set_json(&payload),
+            test::TestRequest::delete().uri(&base),
+        ] {
+            assert_eq!(
+                test::call_service(&app, req.to_request()).await.status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        let mismatch = test::TestRequest::post()
+            .uri(&format!("{base}/query"))
+            .set_json(json!({"connection_id":owner,"query":"SELECT 1"}))
+            .to_request();
+        assert_eq!(
+            test::call_service(&app, mismatch).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
 }

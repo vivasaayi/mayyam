@@ -23,6 +23,9 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use sea_orm::{ConnectionTrait, DbBackend, Statement};
 use sea_orm::{Database, DatabaseConnection, DbErr};
 use tracing::{error, info};
+pub(crate) mod probe;
+mod target;
+use target::Endpoint;
 
 /// Connect to the database using configuration settings
 pub async fn connect(config: &Config) -> Result<DatabaseConnection, DbErr> {
@@ -37,21 +40,7 @@ pub async fn connect(config: &Config) -> Result<DatabaseConnection, DbErr> {
 
     // Use the first PostgreSQL configuration for the application database
     if let Some(pg_config) = config.database.postgres.first() {
-        let database_url = format!(
-            "postgres://{}:{}@{}:{}/{}",
-            pg_config.username,
-            pg_config.password,
-            pg_config.host,
-            pg_config.port,
-            pg_config.database
-        );
-
-        info!("Connecting to PostgreSQL database: {}", pg_config.name);
-
-        let conn = Database::connect(database_url).await?;
-        info!("Database connection established successfully");
-
-        return Ok(conn);
+        return connect_to_specific_postgres(pg_config).await;
     } else {
         error!("No PostgreSQL database configuration found");
         return Err(DbErr::Custom(
@@ -63,31 +52,39 @@ pub async fn connect(config: &Config) -> Result<DatabaseConnection, DbErr> {
 pub async fn connect_to_specific_postgres(
     config: &crate::config::PostgresConfig,
 ) -> Result<DatabaseConnection, DbErr> {
-    let database_url = format!(
-        "postgres://{}:{}@{}:{}/{}",
-        config.username, config.password, config.host, config.port, config.database
-    );
-
-    info!("Connecting to PostgreSQL database: {}", config.name);
-    let conn = Database::connect(database_url).await?;
-
-    Ok(conn)
+    Endpoint::new(
+        "postgres",
+        &config.host,
+        config.port.into(),
+        config.ssl_mode.as_deref(),
+    )
+    .map_err(|reason| DbErr::Custom(reason.into()))?
+    .connect(
+        Some(&config.username),
+        &config.password,
+        Some(&config.database),
+        10,
+    )
+    .await
 }
 
 pub async fn connect_to_specific_mysql(
     config: &crate::config::MySQLConfig,
 ) -> Result<DatabaseConnection, DbErr> {
-    let database_url = format!(
-        "mysql://{}:{}@{}:{}/{}",
-        config.username, config.password, config.host, config.port, config.database
-    );
-
-    info!("Connecting to MySQL database: {}", config.name);
-    info!(database_url);
-    info!("OOOOOH : {}", config.name);
-    let conn = Database::connect(database_url).await?;
-
-    Ok(conn)
+    Endpoint::new(
+        "mysql",
+        &config.host,
+        config.port.into(),
+        config.ssl_mode.as_deref(),
+    )
+    .map_err(|reason| DbErr::Custom(reason.into()))?
+    .connect(
+        Some(&config.username),
+        &config.password,
+        Some(&config.database),
+        10,
+    )
+    .await
 }
 
 /// Decrypt a password using the application's encryption key
@@ -139,87 +136,29 @@ pub async fn connect_to_dynamic_database(
         ));
     };
 
-    let database_url = match conn_model.connection_type.as_str() {
-        "mysql" => {
-            let db_name = conn_model.database_name.as_deref().unwrap_or("mysql");
-            format!(
-                "mysql://{}:{}@{}:{}/{}",
-                conn_model.username.as_deref().unwrap_or("root"),
-                password,
-                conn_model.host,
-                conn_model.port,
-                db_name
-            )
-        }
-        "postgres" | "postgresql" => {
-            let db_name = conn_model.database_name.as_deref().unwrap_or("postgres");
-            format!(
-                "postgres://{}:{}@{}:{}/{}",
-                conn_model.username.as_deref().unwrap_or("postgres"),
-                password,
-                conn_model.host,
-                conn_model.port,
-                db_name
-            )
-        }
-        _ => {
-            return Err(AppError::BadRequest(format!(
-                "Unsupported database type for dynamic connection: {}",
-                conn_model.connection_type
-            )));
-        }
-    };
-
-    info!(
-        "Connecting to {} database: {}",
-        conn_model.connection_type, conn_model.name
-    );
-
-    let conn = Database::connect(database_url)
-        .await
-        .map_err(|e| AppError::Database(e))?;
-
-    Ok(conn)
+    Endpoint::new(
+        &conn_model.connection_type,
+        &conn_model.host,
+        conn_model.port,
+        conn_model.ssl_mode.as_deref(),
+    )
+    .map_err(|reason| AppError::BadRequest(reason.into()))?
+    .connect(
+        conn_model.username.as_deref(),
+        &password,
+        conn_model.database_name.as_deref(),
+        1,
+    )
+    .await
+    .map_err(AppError::Database)
 }
 
-/// Test a database connection
 pub async fn test_database_connection(
     conn_model: &DatabaseConnectionModel,
     config: &Config,
 ) -> Result<(), AppError> {
     let conn = connect_to_dynamic_database(conn_model, config).await?;
-
-    // Try a simple query to test the connection
-    match conn_model.connection_type.as_str() {
-        "mysql" => {
-            use sea_orm::{ConnectionTrait, DbBackend, Statement};
-            let _result = conn
-                .execute_raw(Statement::from_string(
-                    DbBackend::MySql,
-                    "SELECT 1".to_string(),
-                ))
-                .await
-                .map_err(AppError::Database)?;
-        }
-        "postgres" | "postgresql" => {
-            use sea_orm::{ConnectionTrait, DbBackend, Statement};
-            let _result = conn
-                .execute_raw(Statement::from_string(
-                    DbBackend::Postgres,
-                    "SELECT 1".to_string(),
-                ))
-                .await
-                .map_err(AppError::Database)?;
-        }
-        _ => {
-            return Err(AppError::BadRequest(format!(
-                "Connection testing not supported for database type: {}",
-                conn_model.connection_type
-            )));
-        }
-    }
-
-    Ok(())
+    conn.ping().await.map_err(AppError::Database)
 }
 
 /// Ensure the llm_providers table exists to support multiple models per provider.
