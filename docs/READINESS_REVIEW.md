@@ -1,0 +1,33 @@
+# Mayyam release assessment, 14 December 2026
+
+**Release decision — keep the managed VPS deployment in private inventory preview.**
+The review covers the hardening changes applied on top of `9fb11d6`. No stable environment was changed.
+
+## Product claims and evidence
+
+| Claim | What the code and validation establish | Remaining release risk |
+| --- | --- | --- |
+| One-click AWS pillars | AWS inventory has deterministic evaluators. The EC2 data plane now requests instance status and console output from AWS. | No end-to-end account onboarding, deployment, rollback, or live EC2 call was exercised. No caller of `Ec2DataPlane` was found outside its module. Monitoring changes return unsupported. |
+| Linux on a $5 VM | The managed app has a 1536 MiB limit in `deploy/app.yaml`. Local PostgreSQL has a separate 768 MiB limit in `deploy/local.yaml`. These are ceilings. | No general-purpose Linux host agent or host-management API was identified in the backend routes. There is no measured minimum footprint, cost guarantee, or sustained-load evidence. Measure idle and peak RSS, CPU, disk growth and missed samples on a specified instance with realistic inventory before advertising a size. |
+| Database operations | MySQL 8 and PostgreSQL 18 returned real connection measurements, query results and diagnostics. PostgreSQL also ran without statement statistics. MySQL schema and telemetry were exercised. | Production data volume, restricted provider roles, certificate rotation and failure recovery were not exercised. PostgreSQL statement statistics cover the current database and current role. Slow counts use statement-average duration. |
+| Kafka operations | Topic partitions now use broker metadata. A two-broker librdkafka fixture verified replicas and missing topics. A disposable Kafka broker returned three partitions and one active group member. Reads run outside Actix workers with four concurrent metadata requests per process. | No SASL, broker TLS, partition assignment, offset, lag or ACL validation. Topic detail omits unmeasured configuration and offsets. Topic deletion, offset resets, partition additions and configuration changes return unsupported. Local syntax validation does not contact the broker for validation. |
+| AI triage | Database triage returns connection utilization, session encryption and optional cumulative access counters. Calls use an enabled default provider and an exact active template. Only scalar measurements are substituted for target evidence. | Prompt templates and providers are trusted configuration. No live provider or autonomous investigation was exercised. The model output is advisory. It has no tool execution in this flow. Generic AI placeholder endpoints return HTTP 501. |
+| Enterprise access | Database list, detail, mutation, query, schema, analysis, probe and triage paths apply connection scope. Secure managed access remains owner-only for these paths. | The secure gateway in `backend/src/middleware/identity.rs` permits only health, session operations and selected inventory reads. Other backend features remain outside this release surface. Tenant isolation across every other controller, MFA, recovery and multi-replica operation are unverified. |
+
+## Compatibility and operating limits
+
+- Simple SELECT queries run in read-only transactions. MySQL also accepts selected metadata statements. Parameters and ANALYZE are unsupported. Optional query plans remain absent. The endpoint limits SQL to 32 KiB, results to 1,000 rows, 256 columns and 2 MiB of encoded rows, and query execution to 15 seconds. Empty results contain no invented rows. Duplicate column aliases are rejected.
+- Use dedicated database roles with minimal read privileges, provider-side timeouts, restricted outbound networking and verified TLS. Syntax checks cannot establish the behavior of database functions. Client cancellation alone does not prove the remote server stopped work. Limits apply per operation, including one connection per dynamic pool. They do not establish a process-wide memory or connection bound.
+- An absent TLS mode retains driver preference for compatibility. Set `verify-full` for server identity verification with a trusted certificate. Existing explicit `disable` settings are now honored. Review saved settings before rollout. Inspect prior logs for exposed MySQL URLs and rotate affected credentials under the operator's incident procedure.
+- Both database engines return null cost analysis without a price source. PostgreSQL returns null query statistics and an informational finding when statement evidence is absent. Unknown last-execution times remain null. Clients must handle these states.
+- MySQL polling rotates through ordered target IDs, skips missed ticks and gives each target 30 seconds. The cursor is in memory. A restart resets it. Persisted snapshot retention and a global concurrency budget remain unverified.
+- The shared score function in `backend/crates/posture/src/lib.rs` starts at 100 with no findings. Always interpret it alongside coverage, sample time and stale-resource counts. A score alone cannot establish fleet health.
+
+## Validation boundary
+
+The workspace inventory suites ran with `cargo inventory-test -j 3`. The main Rust targets and tests were type-checked with `cargo check --locked` and `cargo check --locked --tests -p mayyam`. The security command was `bash scripts/test security`.
+
+Temporary Rust harnesses compiled the changed modules and selected Actix routes separately from the full AWS SDK build. They exercised loopback-only PostgreSQL and MySQL containers, SQLite ownership checks, a Kafka broker and the librdkafka fixture. They checked TLS negotiation and rejection, credentials containing URL punctuation, schema order, query limits, telemetry, real analytics, missing coverage, denial of cross-owner requests and unsupported AI responses.
+A local Actix HTTP server with a synthetic identity exercised creation, listing, connection testing, schema, analysis, query and deletion for both database engines. A local model fixture verified withheld target identifiers, the requested token limit and the separation of measured evidence from interpretation. A missing template returned measured evidence alone. An isolated SDK test sent status and console requests to a loopback XML fixture and checked decoding. Neither external credentials nor live cloud services were used.
+
+These focused checks exclude the complete application binary, gateway login, browser UI, staging and production acceptance. The temporary harnesses are separate from the committed unit tests. See [the managed deployment record](../deploy/README.md) for the deployment and recovery gates.
