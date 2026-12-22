@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Refuse first-time creation and any target whose visibility cannot be proven.
+[[ ${REPOSITORY:-} =~ ^ghcr[.]io/vivasaayi/[a-z0-9][a-z0-9._-]*$ ]] || exit 1
+name=${REPOSITORY##*/}
+[[ "$name" != mayyam ]] || exit 1
+visibility=$(gh api "users/vivasaayi/packages/container/$name" --jq .visibility) || exit 1
+test "$visibility" = private

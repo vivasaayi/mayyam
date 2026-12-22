@@ -133,8 +133,11 @@ AWS-LC before constructing TLS clients for Kubernetes and AWS.
 
 After reviewing the synchronized main revision and running the security checks,
 dispatch **Mayyam release candidate** on main. The default run builds and checks
-the image without publishing. Enable `publish` to push the commit tag to
-`ghcr.io/vivasaayi/mayyam`. Confirm package visibility is private and retain the
+the image without publishing. Publication requires an existing private GHCR package
+under vivasaayi with access granted to this workflow. Set the repository
+variable `MAYYAM_PRIVATE_REPOSITORY` to its full ghcr.io path. The workflow
+rejects the public mayyam package, inaccessible packages and first-time
+creation. Enable `publish` only after confirming visibility. Retain the
 digest from the run summary. The repository and workflow logs are public.
 Never supply VPS credentials to the workflow.
 
