@@ -128,3 +128,19 @@ AWS-LC before constructing TLS clients for Kubernetes and AWS.
 | Recovery | Mac and VPS data are separate. Backup owner, RPO/RTO, off-host restore, alerts, incident drills and denial of VPS-to-Mac access need evidence. Isolate affected services and revoke sessions and provider credentials before recovery. |
 | Local evidence | Two independent stacks, distinct passwords, ports and data, cross-login denial, successful restart and teardown isolation. Anonymous data requests, default password and registration rejected. |
 | Release blockers | Gitleaks found no unreviewed matches. Six inline exceptions cover public encryption fixtures in the legacy YAML files. Never reuse these values. Run all three scanners on every candidate. A clean dependency scan cannot establish live identity or network isolation. No live VPS acceptance, registry publication or stable promotion. |
+
+### Native VPS candidate builder
+
+After reviewing the synchronized main revision and running the security checks,
+dispatch **Mayyam release candidate** on main. The default run builds and checks
+the image without publishing. Enable `publish` to push the commit tag to
+`ghcr.io/vivasaayi/mayyam`. Confirm package visibility is private and retain the
+digest from the run summary. The repository and workflow logs are public.
+Never supply VPS credentials to the workflow.
+
+The native amd64 runner compiles only the selected source inputs, runs frontend
+tests, packages the common runtime Dockerfile, checks metadata and starts the CLI
+and Nginx configuration check under the application UID. The workflow does not
+approve integration, perform an application login, or deploy. Use the digest for
+integration on a compatible Docker engine and preload that same digest for the
+reviewed staging and production playbooks. Keep release records outside Git.

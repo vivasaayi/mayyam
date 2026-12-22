@@ -1,0 +1,80 @@
+name: Mayyam release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the reviewed revision to private GHCR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: mayyam-release-candidate
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'vivasaayi/mayyam'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      REPOSITORY: ghcr.io/vivasaayi/mayyam
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build from the selected main revision
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          python3 -B scripts/tests/test_candidate.py
+          docker build -f deploy/Builder.Dockerfile --output "type=local,dest=$RUNNER_TEMP/runtime" .
+          cd "$RUNNER_TEMP/runtime"
+          docker build -f deploy/Dockerfile --build-arg "REVISION=$GITHUB_SHA" -t "$REPOSITORY:$GITHUB_SHA" .
+      - name: Validate the image and run with disposable configuration
+        run: |
+          set -euo pipefail
+          image="$REPOSITORY:$GITHUB_SHA"
+          docker image inspect "$image" | python3 scripts/candidate.py "$GITHUB_SHA"
+          if ! command -v htpasswd >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y apache2-utils
+          fi
+          SMOKE_STATE=$(mktemp -d)
+          export SMOKE_STATE
+          python3 -B -c 'from scripts.environment import provision, Path, os; provision(Path(os.environ["SMOKE_STATE"]))'
+          docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+            -v "$SMOKE_STATE/app/config.yml:/tmp-config.yml:ro" -e CONFIG_FILE=/tmp-config.yml \
+            --entrypoint /bin/sh "$image" -ec '
+              test -s /opt/mayyam/web/index.html
+              test -x /opt/mayyam/start
+              /opt/mayyam/mayyam --help >/dev/null
+              nginx -t'
+      - name: Publish immutable candidate reference
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/vivasaayi/mayyam/commits/main --jq .sha)" = "$GITHUB_SHA"
+          # New packages default to private. Refuse a known public or internal package.
+          status=$(curl -sS -o "$RUNNER_TEMP/package.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/users/vivasaayi/packages/container/mayyam)
+          case "$status" in
+            200) jq -e '.visibility == "private"' "$RUNNER_TEMP/package.json" ;;
+            404) ;;
+            *) exit 1 ;;
+          esac
+          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io' EXIT
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$REPOSITORY:$GITHUB_SHA"
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$REPOSITORY:$GITHUB_SHA")
+          [[ "$ref" == "$REPOSITORY"@sha256:* ]]
+          docker pull "$ref"
+          docker image inspect "$ref" | python3 scripts/candidate.py "$GITHUB_SHA"
+          echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"
