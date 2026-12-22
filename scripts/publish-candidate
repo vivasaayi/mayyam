@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The caller authenticates to the registry after checking package visibility.
+set -euo pipefail
+image="${REPOSITORY:?}:${GITHUB_SHA:?}"
+expected=$(docker inspect --format '{{.Id}}' "$image")
+digest_file="${RUNNER_TEMP:?}/digest"
+# Copy the image already tested on this runner. Retry the entire transfer
+# when GHCR accepts layer uploads but rejects a manifest with "unknown blob".
+for delay in 0 5 20 60; do
+  sleep "$delay"
+  : > "$digest_file"
+  if skopeo copy --authfile "${DOCKER_CONFIG:?}/config.json" --digestfile "$digest_file" \
+      "docker-daemon:$image" "docker://$image"; then
+    break
+  fi
+  if [[ $delay == 60 ]]; then exit 1; fi
+done
+digest=$(cat "$digest_file")
+[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+ref="$REPOSITORY@$digest"
+docker pull "$ref"
+test "$(docker inspect --format '{{.Id}}' "$ref")" = "$expected"
+docker image inspect "$ref" | python3 scripts/candidate.py "$GITHUB_SHA"
+echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"

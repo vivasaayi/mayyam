@@ -31,6 +31,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
           python3 -B scripts/tests/test_candidate.py
+          bash scripts/tests/publish-candidate.sh
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
           docker build -f deploy/Builder.Dockerfile --output "type=local,dest=$RUNNER_TEMP/runtime" .
           cd "$RUNNER_TEMP/runtime"
           docker build -f deploy/Dockerfile --build-arg "REVISION=$GITHUB_SHA" -t "$REPOSITORY:$GITHUB_SHA" .
@@ -72,9 +77,5 @@ jobs:
           mkdir -m 700 "$DOCKER_CONFIG"
           trap 'docker logout ghcr.io' EXIT
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$REPOSITORY:$GITHUB_SHA"
-          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$REPOSITORY:$GITHUB_SHA")
-          [[ "$ref" == "$REPOSITORY"@sha256:* ]]
-          docker pull "$ref"
-          docker image inspect "$ref" | python3 scripts/candidate.py "$GITHUB_SHA"
-          echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/publish-candidate
+          test "$(gh api users/vivasaayi/packages/container/mayyam --jq .visibility)" = private
