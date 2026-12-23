@@ -91,7 +91,8 @@ impl Assertion {
             && (now - 120..=now).contains(&self.iat)
             && self.exp > now
             && self.exp <= self.iat + 120
-            && self.auth_time <= self.iat
+            // PostgreSQL rounds the gateway login timestamp while JWT iat truncates.
+            && self.auth_time <= self.iat + 1
             && self.auth_time > now - 8 * 3600
             && ["mfa", "webauthn"]
                 .iter()
@@ -140,6 +141,11 @@ fn only_current_owner_passkey_assertions_are_eligible() {
     assert!(!a.valid_at(now));
     a.amr.push("webauthn".into());
     assert!(a.valid_at(now));
+    a.auth_time = now + 1;
+    assert!(a.valid_at(now));
+    a.auth_time = now + 2;
+    assert!(!a.valid_at(now));
+    a.auth_time = now;
     assert!(!a.valid_at(now + 45));
     a.role = "viewer".into();
     assert!(!a.valid_at(now));
