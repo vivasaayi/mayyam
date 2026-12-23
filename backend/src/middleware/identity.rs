@@ -1,5 +1,4 @@
-//! Private ingress must replace X-Mayyam-Identity on every request. A password or
-//! application session alone never authorizes a VPS request.
+//! The gateway replaces X-Mayyam-Identity after validating the live passkey session.
 use actix_web::{dev::ServiceRequest, http::Method};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
@@ -14,7 +13,9 @@ struct Policy {
 }
 
 #[derive(Deserialize)]
-struct Assertion {
+pub(super) struct Assertion {
+    role: String,
+    auth_time: i64,
     iat: i64,
     exp: i64,
     amr: Vec<String>,
@@ -63,7 +64,7 @@ impl Gateway {
         })
     }
 
-    fn accepts(&self, req: &ServiceRequest) -> bool {
+    fn verify(&self, req: &ServiceRequest) -> Option<Assertion> {
         let header = |name: &'static str| {
             let mut values = req.headers().get_all(name);
             let value = values.next()?.to_str().ok()?;
@@ -73,37 +74,76 @@ impl Gateway {
             || (req.method() != Method::GET
                 && header("origin") != Some(self.policy.origin.as_str()))
         {
-            return false;
+            return None;
         }
-        let Some(token) = header("x-mayyam-identity") else {
-            return false;
-        };
-        let Ok(data) = decode::<Assertion>(token, &self.key, &self.checks) else {
-            return false;
-        };
-        let claims = data.claims;
+        let token = header("x-mayyam-identity")?;
+        let claims = decode::<Assertion>(token, &self.key, &self.checks)
+            .ok()?
+            .claims;
         let now = chrono::Utc::now().timestamp();
-        claims.iat <= now
-            && claims.iat >= now - 120
-            && claims.exp > now
-            && claims.exp <= claims.iat + 120
-            && claims.amr.iter().any(|method| method == "mfa")
+        claims.valid_at(now).then_some(claims)
     }
 }
 
-pub(super) fn allowed(req: &ServiceRequest) -> bool {
-    if req.method() == Method::GET && req.path() == "/health" {
-        return true;
+impl Assertion {
+    fn valid_at(&self, now: i64) -> bool {
+        self.role == "admin"
+            && (now - 120..=now).contains(&self.iat)
+            && self.exp > now
+            && self.exp <= self.iat + 120
+            && self.auth_time <= self.iat
+            && self.auth_time > now - 8 * 3600
+            && ["mfa", "webauthn"]
+                .iter()
+                .all(|required| self.amr.iter().any(|m| m == required))
     }
-    // Initial private staging is an inventory preview. Keep credential writes,
-    // resource operations, arbitrary queries and automation unavailable.
-    let permitted = matches!(
-        (req.method().as_str(), req.path()),
-        ("POST", "/api/auth/login" | "/api/auth/logout")
-            | (
-                "GET",
-                "/api/auth/profile" | "/api/databases" | "/api/cloud/resources"
-            )
-    );
-    permitted && GATEWAY.as_ref().is_some_and(|gateway| gateway.accepts(req))
+
+    // The signature verifier pins one subject per site. Never map arbitrary
+    // subjects or Google email addresses to an application administrator.
+    pub(super) fn claims(self, user: crate::models::user::Model) -> Option<super::auth::Claims> {
+        if !super::session::operator(&user) {
+            return None;
+        }
+        Some(super::auth::Claims {
+            sub: user.id.to_string(),
+            username: user.username,
+            email: Some(user.email),
+            roles: vec!["admin".to_string()],
+            iat: self.iat,
+            exp: self.exp,
+        })
+    }
+}
+
+pub(super) fn inventory_owner(req: &ServiceRequest) -> Option<Assertion> {
+    if req.method() != Method::GET
+        || !matches!(
+            req.path(),
+            "/api/auth/profile" | "/api/databases" | "/api/cloud/resources"
+        )
+    {
+        return None;
+    }
+    GATEWAY.as_ref()?.verify(req)
+}
+
+#[test]
+fn only_current_owner_passkey_assertions_are_eligible() {
+    let now = 100000;
+    let mut a = Assertion {
+        role: "admin".into(),
+        auth_time: now - 60,
+        iat: now,
+        exp: now + 45,
+        amr: vec!["mfa".into()],
+    };
+    assert!(!a.valid_at(now));
+    a.amr.push("webauthn".into());
+    assert!(a.valid_at(now));
+    assert!(!a.valid_at(now + 45));
+    a.role = "viewer".into();
+    assert!(!a.valid_at(now));
+    a.role = "admin".into();
+    a.auth_time = now - 28800;
+    assert!(!a.valid_at(now));
 }

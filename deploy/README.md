@@ -48,7 +48,13 @@ Neither drill backs up live data or tests the VPS.
 The reserved domain is `nadumayyam.com`. The proposed private origin is `https://staging.nadumayyam.com`. No domain
 registration, DNS update, certificate or public listener is part of this adapter.
 The VPS app accepts only a signed gateway identity for the configured owner.
-The app independently requires the bootstrap owner password and a live session.
+On the VPS, a live WebAuthn session at the gateway replaces the local
+password prompt. For each inventory read Mayyam verifies the signed owner
+subject, admin role, environment audience, issuer, MFA, WebAuthn and
+authentication time. It then checks that its bootstrap owner remains active
+with the admin role. No other identity maps to that account. Logout revokes
+the gateway session before redirecting to the Google proxy sign-out route.
+Worktree and integration deployments retain local password sessions.
 Without the gateway, key and policy, private API access fails closed. Mount the
 operator-provisioned `identity/` directory read-only as described in
 `infra/vps/ansible/apps/mayyam/README.md`. Rotate the pinned public key and
@@ -122,7 +128,7 @@ AWS-LC before constructing TLS clients for Kubernetes and AWS.
 | Area | Controls and outstanding evidence |
 |---|---|
 | Data | Saved resource credentials, cloud inventory, costs, schemas, telemetry and prompts. Operators must define retention, deletion and approved recipients before real data. No providers configured by this adapter. |
-| Access | Local web, health and login. Managed registration is disabled at both layers. Only the active bootstrap owner with the admin role can sign in. Each private request reloads the owner and checks the password hash and role. No public ingress. VPS access is limited to private inventory. Live MFA and recovery still require verification. |
+| Access | Local web, health and login. Managed registration is disabled at both layers. Only the active bootstrap owner with the admin role can sign in. Each private request reloads the owner and checks their status and role. No public ingress. VPS access is limited to private inventory. Live MFA and recovery still require verification. |
 | Sessions | Managed login issues an opaque HttpOnly SameSite Strict cookie. VPS cookies require HTTPS and use the __Host- prefix. Origin must match the host for writes through Nginx. Keep Actix loopback-only. In-memory sessions expire after 10 idle or 30 total minutes and are revoked by logout or process restart. Run one replica. Unmanaged legacy deployments still use local storage and bearer tokens. |
 | Identities | Non-root runtime, no capabilities, read-only root and bounded resources. Role mayyam owns its database for migrations. App receives only app files from private state. Operator must manage rotation, preserve encryption material and verify invalidation. |
 | Recovery | Mac and VPS data are separate. Backup owner, RPO/RTO, off-host restore, alerts, incident drills and denial of VPS-to-Mac access need evidence. Isolate affected services and revoke sessions and provider credentials before recovery. |

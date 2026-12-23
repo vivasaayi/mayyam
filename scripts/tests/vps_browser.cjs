@@ -11,13 +11,15 @@ function assertion() {
   const encode = part => Buffer.from(JSON.stringify(part)).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   const payload = encode({ alg: 'RS256' }) + '.' + encode({
-    iat: now, exp: now + 90, sub: 'operator', amr: ['mfa'],
+    iat: now, exp: now + 90, sub: 'operator', amr: ['mfa','webauthn'], role:'admin', auth_time:now,
     iss: 'https://issuer.invalid', aud: 'mayyam-staging',
   });
   return payload + '.' + sign('sha256', Buffer.from(payload), key).toString('base64url');
 }
 
 const proxy = https.createServer({ key, cert: readFileSync('/fixtures/cert.pem') }, (req, res) => {
+  if (req.url === '/_passkey/logout' && req.method === 'POST') return res.writeHead(200).end('{}');
+  if (req.url === '/oauth2/sign_out') return res.writeHead(200).end('Signed out');
   const upstream = http.request({
     hostname: process.env.APP_HOST, port: 8080, path: req.url, method: req.method,
     headers: { ...req.headers, host: 'staging.invalid', 'x-mayyam-identity': assertion() },
@@ -37,16 +39,13 @@ async function run() {
     for (const width of [390, 1440]) {
       const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width, height: 850 } });
       await page.goto(origin);
-      await page.locator('input[autocomplete=username]').fill('admin');
-      await page.locator('input[type=password]').fill(readFileSync('/fixtures/password', 'utf8').trim());
-      await page.getByRole('button', {name: 'Login'}).click();
       await expect(page.getByRole('heading', {name: 'Private inventory'})).toBeVisible();
       await expect(page.getByRole('heading', {name: /Database connections/})).toBeVisible();
       await page.reload();
       await expect(page.getByRole('heading', {name: /Cloud resources/})).toBeVisible();
       expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
       await page.getByRole('button', {name:'Sign out'}).click();
-      await expect(page.locator('input[type=password]')).toBeVisible();
+      await page.waitForURL(origin + '/oauth2/sign_out');
       await page.close();
     }
     console.log('Private HTTPS inventory, reload and logout passed on mobile and desktop.');

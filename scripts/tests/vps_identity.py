@@ -7,7 +7,7 @@ def b64(raw):
 def assertion(**updates):
     now = int(time.time())
     claims = dict(sub='operator', aud='mayyam-staging', iss='https://issuer.invalid',
-                  amr=['mfa'], iat=now, exp=now+90)
+                  amr=['mfa','webauthn'], role='admin', auth_time=now, iat=now, exp=now+90)
     claims.update(updates)
     encoded = '.'.join(b64(json.dumps(part).encode()) for part in [{'alg':'RS256'}, claims])
     signature = subprocess.check_output(['openssl','dgst','-sha256','-sign',sys.argv[3]],input=encoded.encode())
@@ -32,11 +32,14 @@ def request(path, status, identity=None, cookie=None, data=None, origin='https:/
 login = dict(username="admin",password=Path(sys.argv[1]).read_text().strip())
 if sys.argv[5:] == ['missing-policy']:
     request('/api/auth/login',403,assertion(),data=login)
+    request('/api/auth/profile',403,assertion())
     print('Missing gateway policy denied login with a signed identity and valid owner password.')
     sys.exit(0)
 for token in [None, 'invalid', assertion(sub='other'), assertion(iss='https://unexpected.invalid'),
-              assertion(aud='mayyam-production'), assertion(amr=['pwd']), assertion(exp=1)]:
-    request('/api/auth/login',403,token,data=login)
+              assertion(aud='mayyam-production'), assertion(amr=['pwd']), assertion(exp=1),
+              assertion(amr=['mfa']), assertion(amr=['webauthn']), assertion(role='viewer'),
+              assertion(auth_time=int(time.time())-28801), assertion(auth_time=int(time.time())+60)]:
+    request('/api/auth/profile',403,token)
 identity=assertion()
 body, signature = identity.rsplit('.', 1)
 modified = ('A' if signature[0] != 'A' else 'B') + signature[1:]
@@ -45,12 +48,9 @@ request('/api/auth/profile',403,identity,host='other.invalid')
 request('/api/auth/profile',403,assertion(iat=int(time.time())+30))
 request('/api/auth/profile',403,assertion(exp=int(time.time())+300))
 request('/api/auth/login',403,identity,data=login,origin='http://staging.invalid')
-cookies=request('/api/auth/login',200,identity,data=login)
-assert len(cookies)==1 and cookies[0].startswith('__Host-mayyam=')
-cookie,*attrs=cookies[0].split('; ')
-attrs={a.lower() for a in attrs}
-assert {'httponly','secure','samesite=strict','path=/'} <= attrs
-assert not any(a.startswith('domain=') for a in attrs)
+request('/api/auth/login',403,identity,data=login)
+assert request('/api/auth/profile',200,identity) == []
+cookie='__Host-mayyam=stale'
 request('/api/auth/profile',403,None,cookie)
 request('/api/auth/profile',403,assertion(sub='other'),cookie)
 request('/api/auth/profile',200,identity,cookie)
@@ -102,6 +102,5 @@ finally:
     DELETE FROM users WHERE id='{other}';
     """)
 
-request('/api/auth/logout',204,identity,cookie,data={ 'logout':True })
-request('/api/auth/profile',401,identity,cookie)
-print('VPS identity, MFA, origin, secure cookie, write denial and revocation passed locally.')
+request('/api/auth/profile',403,None,cookie)
+print('VPS passkey SSO, origin, owner identity and inventory restrictions passed.')

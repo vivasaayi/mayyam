@@ -100,11 +100,25 @@ where
         let path = req.path().to_string();
         let method = req.method().clone();
 
-        if session::managed() && session::secure() && !super::identity::allowed(&req) {
-            return Box::pin(async {
-                Err(actix_web::error::ErrorForbidden(
-                    "Operator authorization required",
-                ))
+        if session::managed()
+            && session::secure()
+            && !(method == actix_web::http::Method::GET && path == "/health")
+        {
+            let service = self.service.clone();
+            return Box::pin(async move {
+                let denied = || actix_web::error::ErrorForbidden("Operator authorization required");
+                let assertion = super::identity::inventory_owner(&req).ok_or_else(denied)?;
+                let repo = req
+                    .app_data::<actix_web::web::Data<Arc<UserRepository>>>()
+                    .ok_or_else(denied)?;
+                let user = repo
+                    .find_by_id(uuid::Uuid::from_u128(1))
+                    .await
+                    .map_err(|_| denied())?
+                    .ok_or_else(denied)?;
+                req.extensions_mut()
+                    .insert(assertion.claims(user).ok_or_else(denied)?);
+                service.call(req).await
             });
         }
 

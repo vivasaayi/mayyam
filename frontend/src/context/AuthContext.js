@@ -15,6 +15,7 @@
 
 import React, { createContext, useState, useEffect } from "react";
 import axios from "axios";
+import { signOutPasskey } from "./passkeyLogout";
 import { jwtDecode } from "jwt-decode";
 
 export const AuthContext = createContext();
@@ -74,6 +75,9 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    if (user?.inventoryOnly) {
+      return signOutPasskey(axios.post, url => window.location.replace(url));
+    }
     let gatewayLogout = false;
     if (!token) {
       try {
