@@ -15,9 +15,9 @@ jobs:
         run: |
           set -euo pipefail
           package=users/vivasaayi/packages/container/mayyam
-          gh api "$package" | jq -e '.visibility == "public" and .name == "mayyam"'
+          gh api "$package" | jq -e '.visibility == "public" and .name == "mayyam" and .version_count == 1'
           id=$(gh api "$package/versions" | jq -er --arg digest "$DIGEST" '
-            [.[] | select(.name == $digest)] | select(length == 1) | .[0].id')
+            select(length == 1 and .[0].name == $digest) | .[0].id')
           [[ "$id" =~ ^[0-9]+$ ]]
           gh api "$package/versions/$id" | jq -e --arg digest "$DIGEST" '.name == $digest'
-          gh api --method DELETE "$package/versions/$id"
+          gh api --method DELETE "$package"
