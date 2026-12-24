@@ -39,3 +39,21 @@ class InventoryTests(unittest.TestCase):
         page = render({"label":"</script><img src=x>", "sections":{}})
         self.assertNotIn("</script><img", page)
         self.assertIn("connect-src 'none'", page)
+
+class PublicationTests(unittest.TestCase):
+    def test_stale_docker_data_and_atomic_replace(self):
+        from collect import docker_rows, publish
+        import tempfile, os
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base)/"docker.tsv"
+            source.write_text("app\trunning\thealthy\n")
+            self.assertEqual(docker_rows(source), [["app","running","healthy"]])
+            os.utime(source, (1,1))
+            self.assertEqual(section(lambda:docker_rows(source)), {"status":"unavailable"})
+            path = Path(base)/"inventory.json"
+            publish(path, {"schema":1})
+            with path.open() as previous:
+                publish(path, {"schema":2})
+                self.assertEqual(json.load(previous)["schema"], 1)
+            self.assertEqual(json.loads(path.read_text())["schema"], 2)

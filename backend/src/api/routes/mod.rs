@@ -20,6 +20,7 @@ pub mod aws_inventory;
 pub mod budget;
 pub mod chaos;
 pub mod cloud;
+mod linux_inventory;
 pub mod cloud_alerts;
 pub mod cost_alerts;
 pub mod cost_analytics;
@@ -60,6 +61,7 @@ pub fn configure(
     kafka::configure(cfg); // Same for this
     kubernetes::configure(cfg, db.clone()); // Pass db to kubernetes::configure
     cloud::configure(cfg);
+    linux_inventory::configure(cfg);
     chaos::configure(cfg);
     ai::configure(cfg);
     graphql::configure(cfg);

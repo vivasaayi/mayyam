@@ -8,6 +8,7 @@ import resource
 import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 
 
@@ -141,7 +142,37 @@ def sample():
                 sections=result)
 
 
+def docker_rows(path):
+    with path.open() as source:
+        info = os.fstat(source.fileno())
+        if not 0 <= time.time() - info.st_mtime < 90 or info.st_size > 524288:
+            raise OSError("No recent Docker sample")
+        return containers(source.read(524289))
+
+
+def publish(path, snapshot):
+    raw = json.dumps(snapshot, separators=(",", ":"), allow_nan=False).encode()
+    if len(raw) > 2 * 1024 * 1024:
+        raise ValueError("Snapshot too large")
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(raw)
+            tmp.flush()
+            # Only the collector and runtime can traverse the parent directory.
+            os.fchmod(tmp.fileno(), 0o644)
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     if sys.platform != "linux":
         sys.exit("Run on the Linux host, outside any application container.")
-    print(json.dumps(sample(), separators=(",", ":"), allow_nan=False))
+    snapshot = sample()
+    if sys.argv[1:] == ["--publish"]:
+        snapshot["sections"]["containers"] = section(
+            lambda: docker_rows(Path("/run/mayyam-docker/rows.tsv")))
+        for site in ("staging", "production"):
+            publish(Path("/var/lib/mayyam-linux") / site / "inventory.json", snapshot)
+    else:
+        print(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))

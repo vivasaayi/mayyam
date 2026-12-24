@@ -3,6 +3,7 @@ services:
     extends: {file: deploy/app.yaml, service: app}
     volumes:
       - ${MAYYAM_STATE:?}/identity:/run/identity:ro
+      - /var/lib/mayyam-linux/staging:/run/linux-inventory:ro
     environment:
       MAYYAM_DEPLOYMENT: staging
       DB_HOST: postgres

@@ -40,6 +40,8 @@ class Environments(unittest.TestCase):
             self.assertTrue(mounts['/run/private']['read_only'])
             self.assertEqual('/run/identity' in mounts, name in ('production','staging'))
             if name in ('production','staging'):
+                self.assertTrue(mounts['/run/linux-inventory']['read_only'])
+                self.assertEqual(mounts['/run/linux-inventory']['source'], '/var/lib/mayyam-linux/'+name)
                 self.assertTrue(mounts['/run/identity']['read_only'])
                 self.assertEqual(mounts['/run/identity']['source'], plan['state']+'/identity')
                 self.assertNotIn('db',services)

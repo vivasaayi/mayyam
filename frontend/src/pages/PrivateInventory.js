@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { CButton, CContainer, CTable } from '@coreui/react';
+import LinuxInventory from './LinuxInventory';
 import api from '../services/api';
 
 async function fetchInventory(page) {
-  const [cloud, databases] = await Promise.all([
+  const [cloud, databases, linux] = await Promise.all([
     api.get('/api/cloud/resources', { params: { page, page_size: 25 } }),
     api.get('/api/databases'),
+    api.get('/api/linux/inventory').then(r=>r.data).catch(()=>null),
   ]);
-  return { ...cloud.data, databases: databases.data };
+  return { ...cloud.data, databases: databases.data, linux };
 }
 
 function InventoryTable({ rows, fields, empty }) {
@@ -52,6 +54,7 @@ export default function PrivateInventory({ logout, load = fetchInventory }) {
         {error && <p role="alert">{error}</p>}
         {!inventory && !error && <p role="status">Loading inventory…</p>}
         {inventory && <>
+          <LinuxInventory snapshot={inventory.linux} />
           <h2 className="h5 mt-4">Cloud resources ({inventory.total})</h2>
           <InventoryTable rows={inventory.resources} empty="No cloud resources recorded."
             fields={{name:'Name', provider:'Provider', resource_type:'Type', region:'Region', last_refreshed:'Last refresh'}} />
