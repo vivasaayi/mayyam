@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Mayyam · Linux inventory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#132d43;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1130px;margin:auto;padding:28px 4%}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cdd9e1;padding-bottom:18px}header b{font-size:18px;letter-spacing:-.4px}
+small,#meta,#count{color:#526778}h1{font-size:30px;letter-spacing:-1px;margin:24px 0 3px}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0}
+article,.panel{background:white;border:1px solid #d7e0e8;border-radius:10px;padding:16px}article b{display:block;font-size:23px;letter-spacing:-.7px;margin:3px 0}
+#notes p{background:#fff5dd;padding:10px 14px;border-left:4px solid #b96705}nav{display:flex;flex-wrap:wrap;gap:6px;margin:25px 0 12px}
+button,input{font:inherit;border-radius:6px;padding:7px 11px;border:1px solid #c6d2db;background:white;color:inherit;max-width:100%}
+button{cursor:pointer}button[aria-pressed=true]{color:white;background:#134f6d;border-color:#134f6d}
+.bar{margin-bottom:12px}.scroll{overflow:auto;max-height:58vh}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+td,th{padding:10px;border-bottom:1px solid #e1e7ed;overflow-wrap:anywhere}th{background:#ecf2f6;position:sticky;top:0}td:first-child{font-family:ui-monospace,monospace}tr:hover{background:#effaf9}
+footer{color:#526778;font-size:13px;margin:20px 0}@media(max-width:550px){#cards{grid-template-columns:1fr 1fr;gap:6px}article,.panel{padding:10px}article b{font-size:19px}td,th{padding:6px}button{font-size:14px}}
+</style></head>
+<body><main><header><b>Mayyam &nbsp; / &nbsp; Linux inventory</b><small id="time"></small></header>
+<h1></h1><div id="meta"></div><div id="cards"></div><div id="notes"></div>
+<nav aria-label="Inventory categories"></nav>
+<section class="panel"><div class="bar"><input type="search" placeholder="Filter rows" aria-label="Filter rows"><span id="count" role="status"></span></div>
+<div class="scroll"><table><thead></thead><tbody></tbody></table></div></section>
+<footer>Private snapshot · No live polling. Socket bindings do not establish public reachability. Services shows systemd runtime state. Startup shows installed service files and enablement. Package list covers installed Debian packages. Container health reflects configured checks only.</footer>
+</main>
+<script type="application/json" id="sample">__SNAPSHOT__</script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), snap=JSON.parse($('#sample').textContent), parts=snap.sections;
+const add=(parent,tag,text)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el};
+const data=k=>parts[k]?.data, gib=n=>(n/1073741824).toFixed(1)+' GiB';
+const card=(label,value,detail)=>{const a=add($('#cards'),'article','');add(a,'small',label);add(a,'b',value);add(a,'small',detail)};
+const note=t=>add($('#notes'),'p',t);
+$('h1').textContent=snap.label;$('#time').textContent='Captured '+new Date(snap.captured).toUTCString();
+const h=data('host'),m=data('memory'),d=data('root'),s=data('services'),c=data('containers');
+if(h){
+ $('#meta').textContent=[h.os,h.kernel,h.architecture,Math.floor(h.uptime_seconds/86400)+' days up'].join('  ·  ');
+ card('Processors',h.cpus+' logical','Load 1m / 5m / 15m: '+h.load.map(n=>n.toFixed(2)).join(' / '));
+ if(h.reboot_marker)note('Reboot requested by the OS. Review updates and schedule a maintenance window.');
+}
+if(m){card('Memory available',gib(m.MemAvailable),gib(m.MemTotal)+' total');card('Swap in use',gib(m.SwapTotal-m.SwapFree),gib(m.SwapTotal)+' total')}
+if(d){card('Root disk available',gib(d.available),gib(d.used)+' used of '+gib(d.total));if(d.inodes)card('Root inodes free',Math.round(100*d.free_inodes/d.inodes)+'%',d.free_inodes.toLocaleString()+' available')}
+if(s){const failed=s.filter(r=>r[2]==='failed');card('Services running',s.filter(r=>r[3]==='running').length,failed.length+' failed');if(failed.length)note('Failed services: '+failed.map(r=>r[0]).join(', '))}
+if(c){const running=c.filter(r=>r[1]==='running'),bad=running.filter(r=>r[2]==='unhealthy');card('Containers running',running.length,bad.length+' unhealthy · '+(c.length-running.length)+' stopped or other');if(bad.length)note('Unhealthy running containers: '+bad.map(r=>r[0]).join(', '))}
+for(const [name,part] of Object.entries(parts))if(part.status!=='ok')note(name+': '+part.status+' · no reliable sample');
+const tables={containers:['Container','State','Health'],services:['Service','Load','Active','State'],startup:['Service file','Enablement'],reboot:['Packages requesting reboot'],listeners:['Protocol','Port','Binding','Family'],interfaces:['Interface','State','MTU'],disks:['Disk','Size','Mode'],packages:['Package','Version']};
+let selected;
+function draw(){
+ const query=$('input').value.toLowerCase().trim(),rows=data(selected).filter(row=>row.join(' ').toLowerCase().includes(query));
+ $('#count').textContent=rows.length+' of '+data(selected).length+' rows';
+ $('thead').replaceChildren();$('tbody').replaceChildren();
+ const header=add($('thead'),'tr','');tables[selected].forEach(t=>add(header,'th',t));
+ for(const row of rows){const tr=add($('tbody'),'tr','');row.forEach((v,i)=>{
+   if(selected==='containers'&&i===2&&row[1]!=='running')v='Not running';
+   if(selected==='containers'&&i===2&&v==='none')v='No health check';
+   add(tr,'td',selected==='disks'&&i===1?gib(v):v);
+ })}
+ $('.scroll').scrollTop=0;
+}
+for(const k of Object.keys(tables)){
+ if(!data(k))continue;
+ const b=add($('nav'),'button',k[0].toUpperCase()+k.slice(1)+' ('+data(k).length+')');
+ b.onclick=()=>{selected=k;$('input').value='';document.querySelectorAll('button').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));draw()};
+}
+$('input').oninput=draw;
+if($('button'))$('button').click();else $('.panel').hidden=true;
+</script></body></html>
