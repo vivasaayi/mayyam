@@ -1,17 +1,22 @@
 import { expect, test, vi } from 'vitest'
 import { signOutPasskey } from './passkeyLogout'
 
-test('ends the passkey session before leaving the Google proxy', async () => {
-  const post = vi.fn().mockResolvedValue({ status: 200 })
+test('requires revocation before notifying peers and leaving the Google proxy', async () => {
+  const request = vi.fn().mockResolvedValueOnce({ status: 200, json: async () => ({}) })
+    .mockResolvedValueOnce({status:401})
   const replace = vi.fn()
-  await signOutPasskey(post, replace)
-  expect(post).toHaveBeenCalledWith('/_passkey/logout', {})
+  const notify = vi.fn()
+  await signOutPasskey(request, replace, notify)
+  expect(request).toHaveBeenCalledWith('/_passkey/logout', expect.objectContaining({method:'POST', redirect:'error'}))
+  expect(request).toHaveBeenCalledWith('/api/auth/profile', expect.objectContaining({cache:'no-store'}))
+  expect(notify).toHaveBeenCalledOnce()
   expect(replace).toHaveBeenCalledWith('/oauth2/sign_out')
-  expect(post.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0])
+  expect(notify.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0])
 })
 
-test('does not report logout when the gateway failed', async () => {
+test.each([200,302,403,500])('never claims success when profile returns %i', async status => {
   const replace = vi.fn()
-  await expect(signOutPasskey(async () => { throw Error('offline') }, replace)).rejects.toThrow('offline')
+  const request = vi.fn().mockResolvedValueOnce({status:200,json:async()=>({})}).mockResolvedValueOnce({status})
+  await expect(signOutPasskey(request, replace, vi.fn())).rejects.toThrow()
   expect(replace).not.toHaveBeenCalled()
 })

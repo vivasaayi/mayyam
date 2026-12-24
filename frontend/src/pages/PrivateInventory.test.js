@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import PrivateInventory from './PrivateInventory';
@@ -27,3 +28,17 @@ test('inventory only shows approved fields and distinguishes empty data from err
   expect(node.textContent).not.toContain('private-fixture');
   await act(async () => root.unmount());
 });
+
+test('passive refresh cannot keep an idle gateway session alive', async () => {
+  vi.useFakeTimers()
+  const root = createRoot(document.createElement('div'))
+  const load = vi.fn(async () => ({resources:[],total:0,databases:[]}))
+  try {
+    await act(async () => root.render(<PrivateInventory load={load} />))
+    await act(async () => vi.advanceTimersByTimeAsync(16*60*1000))
+    expect(load).toHaveBeenCalledTimes(1)
+  } finally {
+    await act(async () => root.unmount())
+    vi.useRealTimers()
+  }
+})

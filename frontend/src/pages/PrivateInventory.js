@@ -62,6 +62,34 @@ export default function PrivateInventory({ logout, load = fetchInventory, view =
     setError('');
     setInventory(null);
     let timer;
+    let idle;
+    let interacted = false;
+    const lock = () => {
+      active = false;
+      clearTimeout(timer);
+      setInventory(null);
+      setError('Session ended. Reload to sign in again.');
+    };
+    const activity = event => {
+      if (event && (!event.isTrusted || document.hidden)) return;
+      interacted = Boolean(event);
+      clearTimeout(idle);
+      idle = setTimeout(lock, 15 * 60000);
+    };
+    const storage = event => { if (event.key === 'mayyam.logout') lock(); };
+    const restore = event => { if (event.persisted) window.location.reload(); };
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+    events.forEach(name => window.addEventListener(name, activity));
+    window.addEventListener('storage', storage);
+    window.addEventListener('pageshow', restore);
+    activity();
+    function tick() {
+      if (!active) return;
+      if (interacted && !document.hidden) {
+        interacted = false;
+        refresh();
+      } else timer = setTimeout(tick, 60000);
+    }
     async function refresh() {
       try {
         const data = await load(page, view);
@@ -75,11 +103,18 @@ export default function PrivateInventory({ logout, load = fetchInventory, view =
           setError('Unable to load inventory. Check your private access and refresh.');
         }
       } finally {
-        if (active) timer = setTimeout(refresh, 60000);
+        if (active) timer = setTimeout(tick, 60000);
       }
     }
     refresh();
-    return () => { active = false; clearTimeout(timer); };
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearTimeout(idle);
+      events.forEach(name => window.removeEventListener(name, activity));
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('pageshow', restore);
+    };
   }, [page, revision, load, view]);
 
   return (
@@ -90,7 +125,7 @@ export default function PrivateInventory({ logout, load = fetchInventory, view =
         {logout && <CButton color="secondary" onClick={() => logout().catch(() => setError('Sign out failed. Please retry.'))}>Sign out</CButton>}
       </header>
       <main>
-        {!view && <p className="text-body-secondary">Dashboard · Read-only inventory · Refreshes every minute</p>}
+        {!view && <p className="text-body-secondary">Dashboard · Read-only inventory · Refreshes each minute while in use</p>}
         {error && <p role="alert">{error}</p>}
         {!inventory && !error && <p role="status">Loading inventory…</p>}
         {inventory && <>

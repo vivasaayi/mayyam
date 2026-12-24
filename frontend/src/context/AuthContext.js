@@ -76,7 +76,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     if (user?.inventoryOnly) {
-      return signOutPasskey(axios.post, url => window.location.replace(url));
+      return signOutPasskey(window.fetch.bind(window), url => window.location.replace(url));
     }
     let gatewayLogout = false;
     if (!token) {
