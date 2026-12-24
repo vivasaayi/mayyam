@@ -97,10 +97,47 @@ function Workbench({ checks }) {
   </>;
 }
 
-function Investigations({ reports }) {
+function Timeline({ host, fingerprints }) {
+  const percent = value => Number.isFinite(value) ? value.toFixed(1) + '%' : '—';
+  const totals = new Map();
+  for (const {points} of fingerprints) {
+    for (const [at, calls, , ms] of points) {
+      const total = totals.get(at) || {calls:0, ms:0};
+      totals.set(at, {calls:total.calls + calls, ms:total.ms + ms});
+    }
+  }
+  return <section className="mb-4">
+    <h2 className="h5">Linux and database timeline</h2>
+    {!host.length ? <p role="status">Host samples unavailable.</p> : <>
+      <p className="small text-body-secondary">Calls and database time cover retained fingerprints with matching
+        interval endpoints. Dashes indicate missing evidence. Shared host pressure can have other causes.</p>
+      <div style={{maxHeight:'32vh',overflow:'auto'}}>
+        <CTable aria-label="Linux and database timeline" small striped className="text-nowrap">
+          <thead className="sticky-top"><tr>
+            {['Ending','Calls','DB ms','CPU','I/O wait','Memory used','Root used','Load per CPU']
+              .map(label => <th key={label}>{label}</th>)}
+          </tr></thead>
+          <tbody>{[...host].sort((a,b) => b.captured - a.captured).map(point => {
+            const query = totals.get(point.captured);
+            return <tr key={point.captured}>
+              <td>{timestamp(point.captured)}</td>
+              <td>{query?.calls ?? '—'}</td><td>{query?.ms.toFixed(2) ?? '—'}</td>
+              <td>{percent(point.cpu)}</td><td>{percent(point.iowait)}</td>
+              <td>{percent(point.memory)}</td><td>{percent(point.disk)}</td>
+              <td>{point.load?.toFixed(2) ?? '—'}</td>
+            </tr>;
+          })}</tbody>
+        </CTable>
+      </div>
+    </>}
+  </section>;
+}
+
+function Investigations({ reports, host, fingerprints }) {
   return <>
     <p>Up to 40 findings from the past week. Local rules and a nearest-neighbor model compare call volume and latency.
       Novelty measures distance from typical activity. Verify each finding against current evidence.</p>
+    <Timeline host={host || []} fingerprints={fingerprints} />
     {!reports.length && <p role="status">No findings recorded in the available samples.</p>}
     {reports.map((r, i) => <CCard key={i} className="mb-3">
       <CCardBody>
@@ -120,7 +157,7 @@ function Investigations({ reports }) {
 
 export default function DiagnosticWorkspace({ sample, view }) {
   if (!sample?.diagnostics) return <p role="status">Diagnostics unavailable. Check discovery and refresh.</p>;
-  const { checks, fingerprints, reports } = sample.diagnostics;
+  const { checks, fingerprints, reports, host, plans } = sample.diagnostics;
   const age = Date.now() / 1000 - sample.captured;
   const ready = checks.filter(c => c.status === 'ok').length;
   return <section style={{ overflowWrap: 'anywhere' }}>
@@ -132,7 +169,7 @@ export default function DiagnosticWorkspace({ sample, view }) {
       <p>Check library v1 · Read-only results from the latest collection. SQL is shown for review.</p>
       <Workbench checks={checks} />
     </>}
-    {view === 'query-fingerprints' && <QueryIntelligence captured={sample.captured} fingerprints={fingerprints} checks={checks} />}
-    {view === 'ai-analysis' && <Investigations reports={reports} />}
+    {view === 'query-fingerprints' && <QueryIntelligence captured={sample.captured} fingerprints={fingerprints} checks={checks} plans={plans} />}
+    {view === 'ai-analysis' && <Investigations reports={reports} host={host} fingerprints={fingerprints} />}
   </section>;
 }

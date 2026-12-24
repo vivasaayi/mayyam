@@ -144,6 +144,19 @@ def collect(site, previous):
         except FAILURES:
             # Preserve inventory and raw metadata when a counter cannot be interpreted.
             result['diagnostics'] = dict(checks=checks, fingerprints=[], reports=[])
+        from correlation import correlate
+        from plans import collect as plan_reviews
+        try:
+            correlate(result, previous)
+        except FAILURES:
+            result['diagnostics']['host'] = []
+        result['diagnostics']['plans'] = []
+        if time.monotonic()-start < 60:
+            try:
+                result['diagnostics']['plans'] = plan_reviews(
+                    container, [db['name'] for db in result['databases']], query, checks)
+            except FAILURES:
+                pass
     return result
 
 

@@ -38,6 +38,30 @@ struct Diagnostics {
     checks: Vec<Check>,
     fingerprints: Vec<Fingerprint>,
     reports: Vec<Report>,
+    #[serde(default)]
+    plans: Vec<Plan>,
+    #[serde(default)]
+    host: Vec<HostPoint>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Plan {
+    fingerprint: String,
+    scope: String,
+    shape: String,
+    plan: String,
+    recommendation: String,
+    evidence: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct HostPoint {
+    captured: u64,
+    cpu: Option<f64>,
+    iowait: Option<f64>,
+    memory: Option<f64>,
+    disk: Option<f64>,
+    load: Option<f64>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -184,11 +208,18 @@ mod tests {
         let raw = serde_json::json!({
             "checks":[{"id":"PG01","title":"Clients","sql":"SELECT 1","scope":"cluster",
                 "status":"ok","rows":[{"clients":"1","query":"secret"}],"secret":"ignored"}],
-            "reports":[], "fingerprints":[], "secret":"ignored"
+            "reports":[], "fingerprints":[], "secret":"ignored",
+            "host":[{"captured":1,"load":0.2,"cpu":null,"secret":"secret"}],
+            "plans":[{"fingerprint":"PG01","scope":"cluster","shape":"clients","plan":"Aggregate",
+                      "recommendation":"","evidence":"estimated","query":"secret"}],
+            "ticks":[123]
         });
         let value: Diagnostics = serde_json::from_value(raw).unwrap();
         let data = serde_json::to_value(value).unwrap();
         assert_eq!(data["checks"][0]["rows"][0]["clients"], "1");
+        assert_eq!(data["host"][0]["load"], 0.2);
+        assert_eq!(data["plans"][0]["plan"], "Aggregate");
+        assert!(data.get("ticks").is_none());
         assert!(!data.to_string().contains("secret"));
     }
 }

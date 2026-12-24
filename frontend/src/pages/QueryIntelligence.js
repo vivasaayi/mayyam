@@ -1,5 +1,7 @@
+import LocalPlan from "./LocalPlan";
 import React, { useState } from 'react';
 import { CButton, CFormInput, CTable } from '@coreui/react';
+import PlanAnalysis from './PlanAnalysis';
 import { Link } from 'react-router-dom';
 
 function latest(item, captured) {
@@ -22,7 +24,44 @@ function History({ item }) {
   </section>;
 }
 
-export default function QueryIntelligence({ fingerprints, checks, captured }) {
+function ratio(a, b, percent = false) {
+  if (!Number.isFinite(+a) || a == null || !Number.isFinite(+b) || !(+b > 0)) return '—';
+  return percent ? (100 * a / b).toFixed(1) + '%' : (a / b).toFixed(2);
+}
+
+function Counters({ item, checks }) {
+  const pg = item.engine === 'PostgreSQL';
+  const id = pg ? 'PG12' : 'MY05';
+  const rows = checks.find(c => c.id === id && c.status === 'ok')?.rows || [];
+  // The same query ID can exist under different roles, nesting contexts and databases.
+  const row = rows.find(r => pg
+    ? r.fingerprint === item.fingerprint && item.scope === `DB ${r.dbid} · role ${r.userid} · top ${r.toplevel}`
+    : r.digest === item.fingerprint && r.schema_name === item.scope);
+  if (!row) return <p className="my-3">Cumulative counters unavailable for this scope.</p>;
+  const fields = pg ? {
+    Calls: row.calls, 'Mean ms': row.mean_ms, 'Rows per call': ratio(row.rows, row.calls),
+    'Shared block reads': row.shared_blks_read,
+    'Shared buffer hit rate': ratio(row.shared_blks_hit, +row.shared_blks_hit + +row.shared_blks_read, true),
+    'Temp blocks written': row.temp_blks_written, 'WAL bytes': row.wal_bytes,
+  } : {
+    Calls: row.count_star, 'Mean ms': row.mean_ms, Errors: row.sum_errors,
+    'Rows examined': row.sum_rows_examined, 'Rows sent': row.sum_rows_sent,
+    'Rows examined per row sent': ratio(row.sum_rows_examined, row.sum_rows_sent),
+    'Rows affected': row.sum_rows_affected,
+  };
+  return <section className="mt-3">
+    <h2 className="h5">Cumulative counters</h2>
+    <p>{item.scope} · {item.fingerprint} · Since {(pg ? row.stats_since : row.first_seen) || 'unknown'}</p>
+    <dl className="row g-2">
+      {Object.entries(fields).map(([label, value]) => <div key={label} className="col-6 col-md-3">
+        <dt className="small text-body-secondary">{label}</dt><dd className="mb-0">{value ?? '—'}</dd>
+      </div>)}
+    </dl>
+    <Link to={'/diagnostics?check=' + id}>Review {id} evidence</Link>
+  </section>;
+}
+
+export default function QueryIntelligence({ fingerprints, checks, captured, plans }) {
   const [search, setSearch] = useState('');
   const [key, setKey] = useState('');
   const filtered = fingerprints.filter(f => [f.engine, f.scope, f.fingerprint].join(' ')
@@ -66,8 +105,11 @@ export default function QueryIntelligence({ fingerprints, checks, captured }) {
             })}</tbody>
           </CTable>
         </div>
+        <Counters item={selected} checks={checks} />
         <History item={selected} />
       </>}
     </>}
+    <PlanAnalysis plans={plans || []} />
+    <LocalPlan />
   </>;
 }
