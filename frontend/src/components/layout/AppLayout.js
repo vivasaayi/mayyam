@@ -14,7 +14,9 @@
 
 
 import React from "react";
+import { FiMenu } from "react-icons/fi";
 import {
+  CButton,
   CContainer,
   CHeader,
   CHeaderBrand,
@@ -27,7 +29,8 @@ import {
   CNavTitle,
   CSidebarToggler
 } from "@coreui/react";
-import { Link } from "react-router-dom";
+import { managedViews } from "../../pages/managedViews";
+import { Link, NavLink } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { Outlet } from "react-router-dom";
@@ -62,7 +65,7 @@ const AppLayout = () => {
       window.alert("Sign out could not be confirmed. Reload and try again.");
       return;
     }
-    navigate("/login");
+    if (!user?.inventoryOnly) navigate("/login");
   };
 
   return (
@@ -83,6 +86,17 @@ const AppLayout = () => {
             setSidebarVisible(false);
           }
         }}>
+          {user?.inventoryOnly ? <>
+            <CNavTitle>Inventory</CNavTitle>
+            {Object.entries(managedViews).map(([view, label]) => (
+              <React.Fragment key={view}>
+                {view === "diagnostics" && <CNavTitle>Database performance</CNavTitle>}
+                <CNavItem>
+                  <CNavLink as={NavLink} end to={"/" + view}>{label}</CNavLink>
+                </CNavItem>
+              </React.Fragment>
+            ))}
+          </> : <>
           <CNavTitle>Features</CNavTitle>
           <CNavItem>
             <CNavLink as={Link} to="/">Dashboard</CNavLink>
@@ -157,6 +171,7 @@ const AppLayout = () => {
               <CNavLink as={Link} to="/debug">Debug</CNavLink>
             </CNavItem>
           )}
+          </>}
         </CSidebarNav>
         <CSidebarToggler 
           className="d-none d-lg-flex"
@@ -168,7 +183,7 @@ const AppLayout = () => {
           onClick={() => setSidebarVisible(false)} />
       )}
 
-      <div className="wrapper d-flex flex-column min-vh-100" style={{ marginLeft: !mobile && sidebarVisible ? '256px' : '0', width: '100%', transition: 'margin-left 0.15s' }}>
+      <div className="wrapper d-flex flex-column min-vh-100" style={{ minWidth: 0, marginLeft: !mobile && sidebarVisible ? '256px' : '0', width: '100%', transition: 'margin-left 0.15s' }}>
         <CHeader position="sticky" className="mb-4">
           <CContainer fluid className="d-flex align-items-center">
             <CHeaderBrand className="me-auto">
@@ -177,11 +192,15 @@ const AppLayout = () => {
                 aria-controls="main-navigation"
                 aria-expanded={sidebarVisible}
                 onClick={() => setSidebarVisible(visible => !visible)}
-              />
+              >
+                <FiMenu size={22} aria-hidden="true" />
+              </CHeaderToggler>
               <span className="ms-2 fs-4">NaduMayyam</span>
             </CHeaderBrand>
             <CHeaderNav>
-              {user && (
+              {user?.inventoryOnly ? (
+                <CNavItem><CButton size="sm" color="secondary" onClick={handleLogout}>Sign out</CButton></CNavItem>
+              ) : user && (
                 <CNavItem>
                   <CNavLink 
                     href="#" 
@@ -200,7 +219,7 @@ const AppLayout = () => {
         </CHeader>
 
         <div className="body flex-grow-1">
-          <CContainer fluid className="h-auto px-4">
+          <CContainer fluid className="h-auto px-3 px-md-4">
             <Outlet />
           </CContainer>
         </div>

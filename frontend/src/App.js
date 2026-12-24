@@ -61,17 +61,28 @@ const ExplainPlans = lazy(() => import("./pages/ExplainPlans")); // Import for E
 const AiAnalysis = lazy(() => import("./pages/AiAnalysis")); // Import for AI Analysis
 const PerformanceMonitoring = lazy(() => import("./pages/PerformanceMonitoring")); // Import for Performance Monitoring
 
-const PrivateInventory = lazy(() => import("./pages/PrivateInventory"));
+import PrivateInventory from "./pages/PrivateInventory";
+import { managedViews } from "./pages/managedViews";
 
 const App = () => {
-  const { isAuthenticated, isLoading, user, logout } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
 
   if (isLoading) {
     return <LoadingFallback />;
   }
 
   if (isAuthenticated && user?.inventoryOnly) {
-    return <Suspense fallback={<LoadingFallback />}><PrivateInventory logout={logout} /></Suspense>;
+    return (
+      <Routes>
+        <Route path="/" element={<AppLayout />}>
+          <Route index element={<PrivateInventory />} />
+          {Object.keys(managedViews).filter(Boolean).map(view => (
+            <Route key={view} path={view} element={<PrivateInventory key={view} view={view} />} />
+          ))}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    );
   }
 
   return (
