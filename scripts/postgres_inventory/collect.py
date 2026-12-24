@@ -135,11 +135,23 @@ def collect(site, previous):
                 pass
     point = [now] + [result[k] for k in ('connections','waiting','bytes','active')]
     result['history'] = history(previous,site,point)
+    if time.monotonic()-start < 60:
+        from diagnostics import collect as diagnose
+        from insights import investigate
+        checks = diagnose(container, [db['name'] for db in result['databases']], query)
+        try:
+            result['diagnostics'] = investigate(checks, previous, site, now)
+        except FAILURES:
+            # Preserve inventory and raw metadata when a counter cannot be interpreted.
+            result['diagnostics'] = dict(checks=checks, fingerprints=[], reports=[])
     return result
 
 
 def publish(directory, result):
     payload = json.dumps(result,allow_nan=False,separators=(',',':')).encode()
+    if len(payload)>2097152 and 'diagnostics' in result:
+        result.pop('diagnostics')
+        payload = json.dumps(result,allow_nan=False,separators=(',',':')).encode()
     if len(payload)>2097152:
         raise ValueError('Sample too large')
     directory.mkdir(exist_ok=True,mode=0o755)
@@ -155,6 +167,8 @@ def publish(directory, result):
 
 
 if __name__ == '__main__':
+    # -I excludes the root-owned installation directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     site = sys.argv[1]
     view = Path(os.environ['STATE_DIRECTORY'])/'view'
     try:
