@@ -121,6 +121,7 @@ pub(super) fn inventory_owner(req: &ServiceRequest) -> Option<Assertion> {
         || !matches!(
             req.path(),
             "/api/auth/profile" | "/api/databases" | "/api/cloud/resources" | "/api/linux/inventory"
+                | "/api/postgres/inventory"
         )
     {
         return None;

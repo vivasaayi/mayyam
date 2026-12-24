@@ -4,6 +4,7 @@ services:
     volumes:
       - ${MAYYAM_STATE:?}/identity:/run/identity:ro
       - /var/lib/mayyam-linux/staging:/run/linux-inventory:ro
+      - /var/lib/mayyam-pg-staging/view:/run/postgres-inventory:ro
     environment:
       MAYYAM_DEPLOYMENT: staging
       DB_HOST: postgres

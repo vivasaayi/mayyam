@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { CButton, CContainer, CTable } from '@coreui/react';
+import PostgresInventory from './PostgresInventory';
 import LinuxInventory from './LinuxInventory';
 import api from '../services/api';
 
 async function fetchInventory(page) {
-  const [cloud, databases, linux] = await Promise.all([
+  const [cloud, databases, linux, postgres] = await Promise.all([
     api.get('/api/cloud/resources', { params: { page, page_size: 25 } }),
     api.get('/api/databases'),
     api.get('/api/linux/inventory').then(r=>r.data).catch(()=>null),
+    api.get('/api/postgres/inventory').then(r=>r.data).catch(()=>null),
   ]);
-  return { ...cloud.data, databases: databases.data, linux };
+  return { ...cloud.data, databases: databases.data, linux, postgres };
 }
 
 function InventoryTable({ rows, fields, empty }) {
@@ -54,6 +56,7 @@ export default function PrivateInventory({ logout, load = fetchInventory }) {
         {error && <p role="alert">{error}</p>}
         {!inventory && !error && <p role="status">Loading inventory…</p>}
         {inventory && <>
+          <PostgresInventory sample={inventory.postgres} />
           <LinuxInventory snapshot={inventory.linux} />
           <h2 className="h5 mt-4">Cloud resources ({inventory.total})</h2>
           <InventoryTable rows={inventory.resources} empty="No cloud resources recorded."

@@ -21,6 +21,7 @@ pub mod budget;
 pub mod chaos;
 pub mod cloud;
 mod linux_inventory;
+mod postgres_inventory;
 pub mod cloud_alerts;
 pub mod cost_alerts;
 pub mod cost_analytics;
@@ -62,6 +63,7 @@ pub fn configure(
     kubernetes::configure(cfg, db.clone()); // Pass db to kubernetes::configure
     cloud::configure(cfg);
     linux_inventory::configure(cfg);
+    postgres_inventory::configure(cfg);
     chaos::configure(cfg);
     ai::configure(cfg);
     graphql::configure(cfg);
