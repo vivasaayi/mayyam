@@ -109,7 +109,13 @@ impl ElasticacheControlPlane {
             }
 
             // Build resource data
+
             let mut resource_data = serde_json::Map::new();
+            if let [node] = cache_cluster.cache_nodes() {
+                if let Some(id) = node.cache_node_id() {
+                    resource_data.insert("cache_node_id".into(), json!(id));
+                }
+            }
 
             if let Some(engine) = cache_cluster.engine() {
                 resource_data.insert("engine".to_string(), json!(engine));

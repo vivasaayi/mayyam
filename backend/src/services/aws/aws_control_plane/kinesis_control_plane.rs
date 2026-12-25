@@ -170,6 +170,10 @@ impl KinesisControlPlane {
             resource_data.insert("enhanced_monitoring".into(), json!(enhanced));
 
             if let Some(encryption) = stream_desc.encryption_type().map(|e| e.as_str()) {
+                resource_data.insert(
+                    "has_encryption_key".into(),
+                    json!(stream_desc.key_id().is_some_and(|id| !id.is_empty())),
+                );
                 resource_data.insert("encryption_type".to_string(), json!(encryption));
             }
 

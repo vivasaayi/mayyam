@@ -265,6 +265,11 @@ impl S3ControlPlane {
                 }
             }
 
+            if let Ok(filter) = std::env::var("MAYYAM_S3_METRICS_FILTER_ID") {
+                if !filter.trim().is_empty() && filter.len() <= 64 {
+                    resource_data.insert("request_filter_id".into(), json!(filter));
+                }
+            }
             resource_data.insert("region".to_string(), json!(bucket_region));
             resource_data.insert("versioning_enabled".to_string(), json!(versioning_enabled));
 

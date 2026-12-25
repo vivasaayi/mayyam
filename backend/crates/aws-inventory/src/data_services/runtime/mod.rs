@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 pub mod inference;
 mod rds;
+mod services;
 
 type Text = &'static str;
 pub struct Metric {
@@ -69,7 +70,7 @@ fn check(title: Text, action: Text, probes: Vec<Probe>) -> Check {
 fn checks(service: &str) -> Vec<Check> {
     match service {
         "mysql" | "postgres" => rds::checks(service),
-        _ => vec![],
+        _ => services::checks(service),
     }
 }
 
@@ -80,6 +81,35 @@ pub fn metrics(row: &Model) -> Vec<Metric> {
     let id = row.resource_id.clone();
     let (namespace, dimensions) = match service {
         "mysql" | "postgres" => ("AWS/RDS", vec![("DBInstanceIdentifier", id)]),
+        "redis" | "s3" => {
+            let (field, namespace, resource, scope) = if service == "redis" {
+                (
+                    "cache_node_id",
+                    "AWS/ElastiCache",
+                    "CacheClusterId",
+                    "CacheNodeId",
+                )
+            } else {
+                ("request_filter_id", "AWS/S3", "BucketName", "FilterId")
+            };
+            let Some(value) = row.resource_data[field].as_str().filter(|v| !v.is_empty()) else {
+                return vec![];
+            };
+            (namespace, vec![(resource, id), (scope, value.to_string())])
+        }
+        "opensearch" => (
+            "AWS/ES",
+            vec![("DomainName", id), ("ClientId", row.account_id.clone())],
+        ),
+        "kafka" => {
+            let Some(name) = row.name.as_ref().filter(|v| !v.is_empty()) else {
+                return vec![];
+            };
+            ("AWS/Kafka", vec![("Cluster Name", name.clone())])
+        }
+        "kinesis" => ("AWS/Kinesis", vec![("StreamName", id)]),
+        "sqs" => ("AWS/SQS", vec![("QueueName", id)]),
+        "dynamodb" => ("AWS/DynamoDB", vec![("TableName", id)]),
         _ => return vec![],
     };
     let mut output = Vec::new();

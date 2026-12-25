@@ -231,6 +231,12 @@ impl DynamoDbControlPlane {
                     }),
                     None => json!({ "status": "ENABLED", "sse_type": "AWS_OWNED" }),
                 };
+                resource_data.insert(
+                    "has_kms_reference".into(),
+                    json!(sse_value["kms_master_key_arn"]
+                        .as_str()
+                        .is_some_and(|v| !v.is_empty())),
+                );
                 resource_data.insert("sse_description".to_string(), sse_value);
 
                 // Create resource DTO

@@ -154,3 +154,48 @@ fn rds_investigations_require_fresh_distinct_measurements_and_safe_output() {
         );
     }
 }
+
+#[test]
+fn every_service_has_scoped_metrics_and_evidence_driven_investigations() {
+    let now = Utc::now();
+    for (kind, namespace, dim) in [
+        ("ElasticacheCluster", "AWS/ElastiCache", "CacheNodeId"),
+        ("OpenSearchDomain", "AWS/ES", "ClientId"),
+        ("MskCluster", "AWS/Kafka", "Cluster Name"),
+        ("KinesisStream", "AWS/Kinesis", "StreamName"),
+        ("SqsQueue", "AWS/SQS", "QueueName"),
+        ("DynamoDbTable", "AWS/DynamoDB", "TableName"),
+        ("S3Bucket", "AWS/S3", "FilterId"),
+    ] {
+        let mut r = row(
+            kind,
+            json!({"engine":"redis","cache_node_id":"0001","request_filter_id":"all"}),
+            now,
+        );
+        r.name = Some("msk-name".into());
+        let specs = runtime::metrics(&r);
+        assert!(specs.len() >= 4, "{kind}");
+        let mut names = HashSet::new();
+        for s in specs {
+            assert_eq!(s.namespace, namespace);
+            assert!(names.insert(s.name));
+            assert!(s.dimensions.iter().any(|(k, v)| *k == dim && !v.is_empty()));
+            let series: Vec<_> = (1..=24)
+                .map(|i| json!([now.timestamp() - 300 * i, if i <= 3 { 70 } else { 1 }]))
+                .collect();
+            r.resource_data["metric_samples"][s.name] = json!(series);
+        }
+        let out = serde_json::to_value(assess(&[r], now)).unwrap();
+        let resource = &out["resources"][0];
+        assert_eq!(resource["diagnostics"].as_array().unwrap().len(), 6);
+        assert!(
+            resource["investigation"]["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["confidence"] == "Short baseline"),
+            "{kind}"
+        );
+    }
+    assert!(runtime::metrics(&row("S3Bucket", json!({}), now)).is_empty());
+}

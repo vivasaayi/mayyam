@@ -129,6 +129,10 @@ impl SqsControlPlane {
             // All attributes were requested. A missing response is not proof of no DLQ.
             if attributes.contains_key("QueueArn") {
                 resource_data.insert(
+                    "has_queue_policy".into(),
+                    json!(attributes.contains_key("Policy")),
+                );
+                resource_data.insert(
                     "redrive_enabled".into(),
                     json!(attributes.contains_key("RedrivePolicy")),
                 );
