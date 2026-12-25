@@ -126,6 +126,20 @@ impl SqsControlPlane {
 
             resource_data.insert("queue_url".to_string(), json!(queue_url));
 
+            // All attributes were requested. A missing response is not proof of no DLQ.
+            if attributes.contains_key("QueueArn") {
+                resource_data.insert(
+                    "redrive_enabled".into(),
+                    json!(attributes.contains_key("RedrivePolicy")),
+                );
+            }
+            if let Some(count) = attributes
+                .get("ApproximateNumberOfMessages")
+                .and_then(|value| value.parse::<u64>().ok())
+            {
+                resource_data.insert("approximate_number_of_messages".into(), json!(count));
+            }
+
             // Parse numeric attributes
             if let Some(retention_period) = attributes.get("MessageRetentionPeriod") {
                 if let Ok(value) = retention_period.parse::<i64>() {
@@ -181,13 +195,12 @@ impl SqsControlPlane {
             if let Some(kms_key) = attributes.get("KmsMasterKeyId") {
                 resource_data.insert("kms_master_key_id".to_string(), json!(kms_key));
             }
-            resource_data.insert(
-                "sqs_managed_sse_enabled".to_string(),
-                json!(attributes
-                    .get("SqsManagedSseEnabled")
-                    .map(|v| v == "true")
-                    .unwrap_or(false)),
-            );
+            if let Some(enabled) = attributes
+                .get("SqsManagedSseEnabled")
+                .and_then(|value| value.parse::<bool>().ok())
+            {
+                resource_data.insert("sqs_managed_sse_enabled".into(), json!(enabled));
+            }
 
             // Redrive policy (dead-letter queue) for the resilience pillar.
             if let Some(redrive) = attributes.get("RedrivePolicy") {

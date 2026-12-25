@@ -139,6 +139,25 @@ impl DynamoDbControlPlane {
                     );
                 }
 
+                if let Some(protected) = table_details.deletion_protection_enabled() {
+                    resource_data.insert("deletion_protection_enabled".into(), json!(protected));
+                }
+                if let Some(mode) = table_details
+                    .billing_mode_summary()
+                    .and_then(|s| s.billing_mode())
+                {
+                    resource_data.insert("billing_mode".into(), json!(mode.as_str()));
+                }
+                let inactive = table_details
+                    .global_secondary_indexes()
+                    .iter()
+                    .try_fold(0usize, |n, index| {
+                        Some(n + usize::from(index.index_status()?.as_str() != "ACTIVE"))
+                    });
+                if let Some(count) = inactive {
+                    resource_data.insert("non_active_gsi_count".into(), json!(count));
+                }
+
                 // Handle provisioned throughput
                 if let Some(throughput) = table_details.provisioned_throughput() {
                     let mut throughput_data = serde_json::Map::new();

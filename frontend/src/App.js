@@ -62,7 +62,7 @@ const AiAnalysis = lazy(() => import("./pages/AiAnalysis")); // Import for AI An
 const PerformanceMonitoring = lazy(() => import("./pages/PerformanceMonitoring")); // Import for Performance Monitoring
 
 import PrivateInventory from "./pages/PrivateInventory";
-import { managedViews } from "./pages/managedViews";
+import { canReviewData, managedViews } from "./pages/managedViews";
 
 const App = () => {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -121,6 +121,9 @@ const App = () => {
             <Route path="kinesis" element={<KinesisDashboard />} /> {/* Route for Kinesis Dashboard */}
             <Route path="sync-runs" element={<SyncRunsDashboard />} />
             <Route path="cloud-resources" element={<CloudResources />} /> {/* New route for Cloud Resources */}
+            <Route path="data-pillars" element={canReviewData(user)
+              ? <PrivateInventory view="data-pillars" />
+              : <p role="alert">Administrator access required.</p>} />
             <Route path="pillar-scorecards" element={<PillarScorecards />} />
             <Route path="cost-analytics" element={<CostAnalytics />} /> {/* Route for Cost Analytics */}
             <Route path="aurora-clusters" element={<AuroraClusters />} /> {/* Route for Aurora Clusters */}

@@ -36,6 +36,7 @@ pub mod comprehend_pillar_evaluator;
 pub mod computeoptimizer_pillar_evaluator;
 pub mod config_pillar_evaluator;
 pub mod controltower_pillar_evaluator;
+pub mod data_services;
 pub mod datasync_pillar_evaluator;
 pub mod dms_pillar_evaluator;
 pub mod documentdb_pillar_evaluator;

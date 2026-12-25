@@ -76,13 +76,13 @@ impl S3ControlPlane {
                     ))
                 })?;
 
-            let bucket_region = location_resp
-                .location_constraint()
-                .map(|c| c.as_str())
-                .unwrap_or("FIX_ME");
+            let bucket_region = match location_resp.location_constraint().map(|c| c.as_str()) {
+                None => "us-east-1",
+                Some("EU") => "eu-west-1",
+                Some(region) => region,
+            };
 
-            if bucket_region != "us-east-1" {
-                // Skip buckets that don't match our region
+            if bucket_region != aws_account_dto.default_region {
                 continue;
             }
 
@@ -124,7 +124,7 @@ impl S3ControlPlane {
             // Check lifecycle rules if available
             let mut lifecycle_rules = Vec::new();
 
-            match client
+            let lifecycle_known = match client
                 .get_bucket_lifecycle_configuration()
                 .bucket(bucket_name)
                 .send()
@@ -144,6 +144,16 @@ impl S3ControlPlane {
 
                         rule_data.insert("status".to_string(), json!(rule.status().as_str()));
 
+                        if let Some(days) = rule.expiration().and_then(|e| e.days()) {
+                            rule_data.insert("expiration_days".into(), json!(days));
+                        }
+                        if let Some(days) = rule
+                            .abort_incomplete_multipart_upload()
+                            .and_then(|a| a.days_after_initiation())
+                        {
+                            rule_data.insert("abort_multipart_days".into(), json!(days));
+                        }
+
                         for transition in rule.transitions() {
                             // Days is not an Option in the AWS SDK
                             rule_data
@@ -158,10 +168,9 @@ impl S3ControlPlane {
 
                         lifecycle_rules.push(serde_json::Value::Object(rule_data));
                     }
+                    true
                 }
-                Err(_) => {
-                    // Bucket might not have lifecycle rules, that's okay
-                }
+                Err(e) => e.code() == Some("NoSuchLifecycleConfiguration"),
             };
 
             // Collect default-encryption posture. A successful response with an
@@ -259,7 +268,7 @@ impl S3ControlPlane {
             resource_data.insert("region".to_string(), json!(bucket_region));
             resource_data.insert("versioning_enabled".to_string(), json!(versioning_enabled));
 
-            if !lifecycle_rules.is_empty() {
+            if lifecycle_known {
                 resource_data.insert("lifecycle_rules".to_string(), json!(lifecycle_rules));
             }
 

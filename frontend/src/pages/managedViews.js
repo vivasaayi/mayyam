@@ -4,6 +4,7 @@ export const managedViews = {
   linux: 'Linux host',
   postgres: 'PostgreSQL host',
   'cloud-resources': 'Cloud resources',
+  'data-pillars': 'AWS data pillars',
   databases: 'Database connections',
   diagnostics: 'Diagnostic workbench',
   'query-fingerprints': 'Query intelligence',
@@ -11,3 +12,5 @@ export const managedViews = {
 };
 
 export const isDiagnostic = view => ['diagnostics', 'query-fingerprints', 'ai-analysis'].includes(view);
+
+export const canReviewData = user => Array.isArray(user?.roles) && user.roles.includes('admin');

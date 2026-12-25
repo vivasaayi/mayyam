@@ -146,51 +146,28 @@ impl KinesisControlPlane {
             //     name = Some(stream_name.to_string());
             // }
 
-            // Get enhanced monitoring information
-            // Process enhanced monitoring data
-            // stream_desc.enhanced_monitoring() returns a slice of EnhancedMetrics
-            // let enhanced_monitoring: Vec<serde_json::Value> = if let Some(monitoring) = stream_desc.enhanced_monitoring() {
-            //     monitoring.iter()
-            //         .map(|e_metrics| {
-            //             // Each e_metrics is an EnhancedMetrics object
-            //             if let Some(shard_metrics) = e_metrics.shard_level_metrics() {
-            //                 let metrics_vec: Vec<String> = shard_metrics.iter()
-            //                     .map(|m| m.as_str().to_string())
-            //                     .collect();
-            //                 json!(metrics_vec)
-            //             } else {
-            //                 json!([])
-            //             }
-            //         })
-            //         .collect()
-            // } else {
-            //     vec![]
-            // };
-
-            // Build resource data
             let mut resource_data = serde_json::Map::new();
-
-            resource_data.insert("stream_name".to_string(), json!(stream_name));
-
-            // if let Some(status) = stream_desc.stream_status().map(|s| s.as_str()) {
-            //     resource_data.insert("stream_status".to_string(), json!(status));
-            // }
-
-            // if let Some(retention) = stream_desc.retention_period_hours() {
-            //     resource_data.insert("retention_period_hours".to_string(), json!(retention));
-            // }
-
-            // if let Some(shard_count) = stream_desc.open_shard_count() {
-            //     resource_data.insert("shard_count".to_string(), json!(shard_count));
-            // }
-
-            // if let Some(open_shard_count) = stream_desc.open_shard_count() {
-            //     resource_data.insert("open_shard_count".to_string(), json!(open_shard_count));
-            // }
-
-            // if !enhanced_monitoring.is_empty() {
-            //     resource_data.insert("enhanced_monitoring".to_string(), json!(enhanced_monitoring));
-            // }
+            resource_data.insert("stream_name".into(), json!(stream_name));
+            resource_data.insert(
+                "stream_status".into(),
+                json!(stream_desc.stream_status().as_str()),
+            );
+            resource_data.insert(
+                "retention_period_hours".into(),
+                json!(stream_desc.retention_period_hours()),
+            );
+            resource_data.insert(
+                "open_shard_count".into(),
+                json!(stream_desc.open_shard_count()),
+            );
+            if let Some(mode) = stream_desc.stream_mode_details() {
+                resource_data.insert("stream_mode".into(), json!(mode.stream_mode().as_str()));
+            }
+            let enhanced = stream_desc
+                .enhanced_monitoring()
+                .iter()
+                .any(|metrics| !metrics.shard_level_metrics().is_empty());
+            resource_data.insert("enhanced_monitoring".into(), json!(enhanced));
 
             if let Some(encryption) = stream_desc.encryption_type().map(|e| e.as_str()) {
                 resource_data.insert("encryption_type".to_string(), json!(encryption));

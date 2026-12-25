@@ -62,6 +62,13 @@ request('/api/postgres/inventory',403,None,cookie)
 request('/api/postgres/inventory',403,assertion(sub='other'))
 request('/api/postgres/inventory',403,identity,data={'action':'refresh'})
 request('/api/postgres/inventory',503,identity)
+pillars='/api/aws/inventory/data-services'
+request(pillars,403,None,cookie)
+request(pillars,403,assertion(sub='other'))
+request(pillars,403,identity,data={'action':'refresh'})
+request(pillars+'?after=invalid',400,identity)
+request('/api/aws/inventory/s3/pillars',403,identity)
+
 request('/api/databases',200,identity,cookie)
 request('/api/cloud/resources?page_size=0',400,identity,cookie)
 request('/api/cloud/resources?page_size=101',400,identity,cookie)
@@ -91,6 +98,9 @@ try:
     VALUES ('{own}','{own}','postgres','example.invalid',5432,'private-marker','private-marker',
             '00000000-0000-0000-0000-000000000001',now(),now()),
            ('{hidden}','{hidden}','postgres','example.invalid',5432,NULL,NULL,'{other}',now(),now());
+    INSERT INTO aws_resources(id,sync_id,account_id,region,resource_type,resource_id,arn,tags,resource_data,created_at,updated_at,last_refreshed)
+    VALUES ('{resource}','{resource}','test','local','RdsInstance','{resource}','private-marker',
+            '{{"tag":"private-marker"}}','{{"engine":"mysql","password":"private-marker","multi_az":false,"backup_retention_period":2}}',now(),now(),now());
     INSERT INTO cloud_resources(id,sync_id,provider,account_id,region,resource_type,resource_id,tags,resource_data,created_at,updated_at,last_refreshed)
     VALUES ('{resource}','{resource}','fixture','test','local','fixture','{resource}',
             '{{"key":"private-marker"}}','{{"key":"private-marker"}}',now(),now(),now());
@@ -100,12 +110,18 @@ try:
     assert own in ids and hidden not in ids
     rows = inventory('/api/cloud/resources?sync_id='+resource)['resources']
     assert len(rows)==1 and rows[0]['id']==resource
+    report = inventory(pillars)
+    assert len(report['services']) == 9 and all(len(s['checks']) == 6 for s in report['services'])
+    mysql = next(row for row in report['resources'] if row['id']==resource)
+    assert mysql['service']=='mysql'
+    assert any(r['code']=='MYSQL_RECOVERY' and r['status']=='review' for r in mysql['results'])
     logs = subprocess.check_output(['docker','logs',sys.argv[2]],stderr=subprocess.STDOUT)
     for value in (identity, cookie, login['password'], 'private-marker'):
         assert value.encode() not in logs, 'Sensitive data detected in application logs'
 finally:
     sql(f"""
     DELETE FROM database_connections WHERE id IN ('{own}','{hidden}');
+    DELETE FROM aws_resources WHERE id='{resource}';
     DELETE FROM cloud_resources WHERE id='{resource}';
     DELETE FROM users WHERE id='{other}';
     """)

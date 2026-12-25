@@ -4,10 +4,12 @@ import PostgresInventory from './PostgresInventory';
 import LinuxInventory from './LinuxInventory';
 import api from '../services/api';
 import { Link } from 'react-router-dom';
+import DataPillars, { loadAssessment } from './DataPillars';
 import DiagnosticWorkspace from './DiagnosticWorkspace';
 import { managedViews, isDiagnostic } from './managedViews';
 
 async function fetchInventory(page, view) {
+  if (view === 'data-pillars') return loadAssessment();
   if (isDiagnostic(view) || view === 'postgres') {
     return { postgres: (await api.get('/api/postgres/inventory')).data };
   }
@@ -103,7 +105,8 @@ export default function PrivateInventory({ logout, load = fetchInventory, view =
           setError('Unable to load inventory. Check your private access and refresh.');
         }
       } finally {
-        if (active) timer = setTimeout(tick, 60000);
+        // Keep the cursor and evidence together until an explicit refresh.
+        if (active && view !== 'data-pillars') timer = setTimeout(tick, 60000);
       }
     }
     refresh();
@@ -129,6 +132,7 @@ export default function PrivateInventory({ logout, load = fetchInventory, view =
         {error && <p role="alert">{error}</p>}
         {!inventory && !error && <p role="status">Loading inventory…</p>}
         {inventory && <>
+          {view === 'data-pillars' && <DataPillars first={inventory} />}
           {!view && <DashboardMetrics inventory={inventory} />}
           {(!view || view === 'postgres') && inventory.postgres?.diagnostics &&
             <nav aria-label="Database shortcuts" className="d-flex flex-wrap gap-3 mb-3">

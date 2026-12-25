@@ -178,6 +178,34 @@ pub struct Ec2PillarQuery {
     pub pillar: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataServicePage {
+    after: Option<uuid::Uuid>,
+}
+
+/// The assessment spans all saved AWS accounts. Only an authenticated
+/// administrator can inspect this projection, including on managed sites.
+pub async fn data_service_assessment(
+    claims: web::ReqData<crate::middleware::auth::Claims>,
+    controller: web::Data<Arc<AwsInventoryController>>,
+    query: web::Query<DataServicePage>,
+) -> Result<HttpResponse, AppError> {
+    if !claims.roles.iter().any(|role| role == "admin") {
+        return Ok(HttpResponse::Forbidden().finish());
+    }
+    let page = controller
+        .aws_resource_repo
+        .data_service_page(query.after)
+        .await?;
+    Ok(HttpResponse::Ok()
+        .insert_header(("Cache-Control", "private, no-store"))
+        .json(mayyam_aws_inventory::data_services::assess(
+            &page,
+            Utc::now(),
+        )))
+}
+
 /// Pillars every inventory evaluator implements.
 const BASE_PILLARS: &[Pillar] = &[Pillar::Cost, Pillar::Security, Pillar::Resilience];
 /// Pillars supported by the Lambda evaluator.

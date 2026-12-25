@@ -120,8 +120,12 @@ pub(super) fn inventory_owner(req: &ServiceRequest) -> Option<Assertion> {
     if req.method() != Method::GET
         || !matches!(
             req.path(),
-            "/api/auth/profile" | "/api/databases" | "/api/cloud/resources" | "/api/linux/inventory"
+            "/api/auth/profile"
+                | "/api/databases"
+                | "/api/cloud/resources"
+                | "/api/linux/inventory"
                 | "/api/postgres/inventory"
+                | "/api/aws/inventory/data-services"
         )
     {
         return None;

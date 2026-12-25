@@ -21,6 +21,10 @@ pub fn configure(controller: Arc<AwsInventoryController>) -> Scope {
     web::scope("/api/aws/inventory")
         .app_data(web::Data::new(controller))
         .route(
+            "/data-services",
+            web::get().to(aws_inventory::data_service_assessment),
+        )
+        .route(
             "/ec2/pillars",
             web::get().to(aws_inventory::get_ec2_pillar_reports),
         )

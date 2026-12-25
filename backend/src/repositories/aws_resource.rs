@@ -122,6 +122,20 @@ impl AwsResourceRepository {
         Ok(resource)
     }
 
+    pub async fn data_service_page(&self, after: Option<Uuid>) -> Result<Vec<Model>, AppError> {
+        use mayyam_aws_inventory::data_services::PAGE_SIZE;
+        let statement = sea_orm::Statement::from_sql_and_values(
+            sea_orm::DatabaseBackend::Postgres,
+            include_str!("aws_data_services.sql"),
+            [after.into(), ((PAGE_SIZE + 1) as i64).into()],
+        );
+        AwsResource::find()
+            .from_raw_sql(statement)
+            .all(&*self.db)
+            .await
+            .map_err(AppError::Database)
+    }
+
     // Find resources by account ID and type
     pub async fn find_by_account_and_type(
         &self,

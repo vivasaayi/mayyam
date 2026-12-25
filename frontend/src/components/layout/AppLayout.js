@@ -29,7 +29,7 @@ import {
   CNavTitle,
   CSidebarToggler
 } from "@coreui/react";
-import { managedViews } from "../../pages/managedViews";
+import { canReviewData, managedViews } from "../../pages/managedViews";
 import { Link, NavLink } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
@@ -107,6 +107,9 @@ const AppLayout = () => {
           <CNavItem>
             <CNavLink as={Link} to="/cloud-resources">Cloud Resources</CNavLink>
           </CNavItem>
+          {canReviewData(user) && <CNavItem>
+            <CNavLink as={Link} to="/data-pillars">AWS data pillars</CNavLink>
+          </CNavItem>}
           <CNavItem>
             <CNavLink as={Link} to="/pillar-scorecards">Pillar Scorecards</CNavLink>
           </CNavItem>
