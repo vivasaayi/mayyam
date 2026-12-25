@@ -2,18 +2,20 @@ use super::*;
 use serde_json::json;
 use std::collections::HashSet;
 
+const REDACTION_SENTINEL: &str = "private-marker-9bd7";
+
 fn row(kind: &str, data: Value, time: DateTime<Utc>) -> Model {
     Model {
         id: Uuid::new_v4(),
         account_id: "123456789012".into(),
         region: "eu-west-1".into(),
         sync_id: None,
-        profile: Some("private-marker-9bd7".into()),
+        profile: Some(REDACTION_SENTINEL.into()),
         resource_type: kind.into(),
         resource_id: "resource1".into(),
-        arn: "private-marker-9bd7".into(),
+        arn: REDACTION_SENTINEL.into(),
         name: None,
-        tags: json!({"secret":"private-marker-9bd7"}),
+        tags: json!({"secret":REDACTION_SENTINEL}),
         resource_data: data,
         created_at: time,
         updated_at: time,
@@ -46,7 +48,7 @@ fn isolates_engines_and_never_projects_unreviewed_config() {
     let mut resources = vec![
         row(
             "RdsInstance",
-            json!({"engine":"mysql","password":"private-marker-9bd7"}),
+            json!({"engine":"mysql","password":REDACTION_SENTINEL}),
             now,
         ),
         row("RdsInstance", json!({"engine":"postgres"}), now),
@@ -94,7 +96,7 @@ fn isolates_engines_and_never_projects_unreviewed_config() {
     }
     assert!(!serde_json::to_string(&report)
         .unwrap()
-        .contains("private-marker-9bd7"));
+        .contains(REDACTION_SENTINEL));
 }
 
 #[test]
@@ -130,7 +132,7 @@ fn rds_investigations_require_fresh_distinct_measurements_and_safe_output() {
         let mut db = row(
             "RdsInstance",
             json!({"engine":engine,"deletion_protection":false,
-            "metric_samples":{"CPUUtilization":points,"secret":"private-marker-9bd7",
+            "metric_samples":{"CPUUtilization":points,"secret":REDACTION_SENTINEL,
             "ReadLatency":[[now.timestamp(),0.2],[now.timestamp(),0.3]]}}),
             now,
         );
@@ -142,7 +144,7 @@ fn rds_investigations_require_fresh_distinct_measurements_and_safe_output() {
         assert_eq!(d.as_array().unwrap().len(), 6);
         assert_eq!(d[1]["status"], "review");
         assert_eq!(d[3]["status"], "review");
-        assert!(!out.to_string().contains("private-marker"));
+        assert!(!out.to_string().contains(REDACTION_SENTINEL));
         assert_eq!(
             report(&db, now + Duration::minutes(35))["resources"][0]["diagnostics"][3]["status"],
             "stale"

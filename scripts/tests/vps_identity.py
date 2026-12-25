@@ -101,6 +101,11 @@ try:
     INSERT INTO aws_resources(id,sync_id,account_id,region,resource_type,resource_id,arn,tags,resource_data,created_at,updated_at,last_refreshed)
     VALUES ('{resource}','{resource}','test','local','RdsInstance','{resource}','private-marker',
             '{{"tag":"private-marker"}}','{{"engine":"mysql","password":"private-marker","multi_az":false,"backup_retention_period":2}}',now(),now(),now());
+    UPDATE aws_resources SET resource_data = resource_data || jsonb_build_object('metric_samples',
+      jsonb_build_object('CPUUtilization', (SELECT jsonb_agg(jsonb_build_array(
+        floor(extract(epoch from now())/300)::bigint*300 - i*300,
+        CASE WHEN i<=3 THEN 94 ELSE 20 END) ORDER BY i DESC) FROM generate_series(1,24) AS i)))
+      WHERE id='{resource}';
     INSERT INTO cloud_resources(id,sync_id,provider,account_id,region,resource_type,resource_id,tags,resource_data,created_at,updated_at,last_refreshed)
     VALUES ('{resource}','{resource}','fixture','test','local','fixture','{resource}',
             '{{"key":"private-marker"}}','{{"key":"private-marker"}}',now(),now(),now());
@@ -115,6 +120,9 @@ try:
     mysql = next(row for row in report['resources'] if row['id']==resource)
     assert mysql['service']=='mysql'
     assert any(r['code']=='MYSQL_RECOVERY' and r['status']=='review' for r in mysql['results'])
+    assert len(mysql['diagnostics']) == 6 and mysql['diagnostics'][3]['status'] == 'review'
+    assert any('CPUUtilization' in item['title'] and item['confidence'] == 'Short baseline'
+               for item in mysql['investigation']['findings'])
     logs = subprocess.check_output(['docker','logs',sys.argv[2]],stderr=subprocess.STDOUT)
     for value in (identity, cookie, login['password'], 'private-marker'):
         assert value.encode() not in logs, 'Sensitive data detected in application logs'
