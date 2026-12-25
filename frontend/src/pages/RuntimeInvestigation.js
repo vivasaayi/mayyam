@@ -1,3 +1,4 @@
+import DatabaseProbes from "./DatabaseProbes";
 import React, { useState } from 'react';
 import { CCard, CCardBody, CFormSelect } from '@coreui/react';
 
@@ -53,6 +54,7 @@ export default function RuntimeInvestigation({ selection: {service, check, rows}
   return <CCard id="pillar-evidence" className="my-3" aria-label="Runtime investigation">
     <CCardBody>
       <div className="small text-body-secondary mb-2">{service.name} · {check.pillar}</div>
+      <DatabaseProbes service={service.id} pillar={check.pillar}/>
       {!row ? <p>No matching resources in the loaded inventory.</p> : <>
         <label className="w-100 small">Resource
           <CFormSelect aria-label="Resource" value={row.id} onChange={e => setId(e.target.value)}>

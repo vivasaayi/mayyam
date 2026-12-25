@@ -1,0 +1,66 @@
+{
+  "mysql": {
+    "Operational excellence": {
+      "title": "Statement errors by digest",
+      "sql": "SELECT DIGEST, COUNT_STAR, SUM_ERRORS,\n       ROUND(100 * SUM_ERRORS / NULLIF(COUNT_STAR, 0), 2) AS error_pct\nFROM performance_schema.events_statements_summary_by_digest\nWHERE SCHEMA_NAME = DATABASE() AND DIGEST IS NOT NULL AND SUM_ERRORS > 0\nORDER BY SUM_ERRORS DESC LIMIT 10;",
+      "interpretation": "Select the target schema first. Compare digest counters across the incident window. Check Performance Schema instrumentation and counter resets before interpreting an empty result."
+    },
+    "Security": {
+      "title": "Transport policy",
+      "sql": "SELECT VARIABLE_NAME, VARIABLE_VALUE\nFROM performance_schema.global_variables\nWHERE VARIABLE_NAME IN ('require_secure_transport', 'tls_version');",
+      "interpretation": "Check whether secure transport is required and which TLS versions are allowed. This is server policy. Verify active application connections separately before tightening it."
+    },
+    "Reliability": {
+      "title": "Lock contention",
+      "sql": "SELECT COUNT(*) AS wait_edges,\n       COUNT(DISTINCT REQUESTING_ENGINE_TRANSACTION_ID) AS waiting_transactions,\n       COUNT(DISTINCT BLOCKING_ENGINE_TRANSACTION_ID) AS blocking_transactions\nFROM performance_schema.data_lock_waits;",
+      "interpretation": "A growing queue behind few blockers suggests contention. Sample repeatedly and inspect transaction boundaries with the owner before considering intervention. This snapshot covers the server."
+    },
+    "Performance efficiency": {
+      "title": "Expensive statement digests",
+      "sql": "SELECT DIGEST, COUNT_STAR,\n       ROUND(SUM_TIMER_WAIT / 1e12, 3) AS total_s,\n       ROUND(AVG_TIMER_WAIT / 1e9, 3) AS mean_ms,\n       SUM_ROWS_EXAMINED, SUM_ROWS_SENT, SUM_NO_INDEX_USED\nFROM performance_schema.events_statements_summary_by_digest\nWHERE SCHEMA_NAME = DATABASE() AND DIGEST IS NOT NULL\nORDER BY SUM_TIMER_WAIT DESC LIMIT 10;",
+      "interpretation": "Select the target schema first. Compare changes in total time and rows examined between snapshots. Review the matching plan locally for high scan volume. Small scans can be efficient."
+    },
+    "Cost optimization": {
+      "title": "Disk temporary tables",
+      "sql": "SELECT DIGEST, COUNT_STAR, SUM_CREATED_TMP_TABLES,\n       SUM_CREATED_TMP_DISK_TABLES\nFROM performance_schema.events_statements_summary_by_digest\nWHERE SCHEMA_NAME = DATABASE() AND DIGEST IS NOT NULL\n  AND SUM_CREATED_TMP_DISK_TABLES > 0\nORDER BY SUM_CREATED_TMP_DISK_TABLES DESC LIMIT 10;",
+      "interpretation": "Select the target schema first. Compare counter deltas with storage I/O. Check sort and group operations before increasing memory. Memory-mapped overflow may be missing from these counts."
+    },
+    "Sustainability": {
+      "title": "Repeated scan work",
+      "sql": "SELECT DIGEST, COUNT_STAR, SUM_SELECT_SCAN, SUM_ROWS_EXAMINED,\n       ROUND(SUM_ROWS_EXAMINED / NULLIF(COUNT_STAR, 0)) AS rows_per_call\nFROM performance_schema.events_statements_summary_by_digest\nWHERE SCHEMA_NAME = DATABASE() AND DIGEST IS NOT NULL AND SUM_SELECT_SCAN > 0\nORDER BY SUM_ROWS_EXAMINED DESC LIMIT 10;",
+      "interpretation": "Select the target schema first. Check whether frequent scans serve redundant polling. Compare work per request before and after batching. These counters estimate work, not energy consumption."
+    }
+  },
+  "postgres": {
+    "Operational excellence": {
+      "title": "Transaction outcomes",
+      "sql": "SELECT xact_commit, xact_rollback, deadlocks, stats_reset\nFROM pg_catalog.pg_stat_database\nWHERE datname = current_database();",
+      "interpretation": "Take two samples with the same reset time. Compare rollback and deadlock growth against normal traffic. Intentional rollbacks count too."
+    },
+    "Security": {
+      "title": "Network session encryption",
+      "sql": "SELECT COUNT(*) AS tcp_sessions,\n       COUNT(*) FILTER (WHERE s.ssl) AS tls_sessions,\n       COUNT(*) FILTER (WHERE s.ssl IS FALSE) AS without_tls\nFROM pg_catalog.pg_stat_activity a\nLEFT JOIN pg_catalog.pg_stat_ssl s ON s.pid = a.pid\nWHERE a.datname = current_database() AND a.client_addr IS NOT NULL\n  AND a.backend_type = 'client backend';",
+      "interpretation": "Review clients without TLS and check for GSS encryption or proxies. Visibility depends on monitoring permissions. Local sockets are excluded."
+    },
+    "Reliability": {
+      "title": "Lock wait pressure",
+      "sql": "SELECT COUNT(*) AS waiting_sessions,\n       MAX(clock_timestamp() - waitstart) AS longest_wait\nFROM pg_catalog.pg_locks\nWHERE NOT granted AND pid IS NOT NULL;",
+      "interpretation": "Repeated long waits may indicate hot rows or DDL contention. Inspect blocker ownership and deployment timing. This is a cluster-wide snapshot."
+    },
+    "Performance efficiency": {
+      "title": "Expensive query fingerprints",
+      "sql": "SELECT queryid, calls, ROUND(total_exec_time::numeric, 2) AS total_ms,\n       ROUND(mean_exec_time::numeric, 2) AS mean_ms,\n       shared_blks_read, temp_blks_written\nFROM pg_stat_statements\nWHERE dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())\n  AND queryid IS NOT NULL\nORDER BY total_exec_time DESC LIMIT 10;",
+      "interpretation": "Requires pg_stat_statements on a trusted search path and access to fingerprints. Compare execution time and read deltas per call. Inspect the matching plan locally for scans and spills."
+    },
+    "Cost optimization": {
+      "title": "Temporary file pressure",
+      "sql": "SELECT temp_files, temp_bytes, stats_reset\nFROM pg_catalog.pg_stat_database\nWHERE datname = current_database();",
+      "interpretation": "Compare byte deltas over equal intervals without a statistics reset. Correlate growth with sorts and hashes before adjusting per-query memory. Bytes do not establish billed costs."
+    },
+    "Sustainability": {
+      "title": "Vacuum workload",
+      "sql": "SELECT relid, n_live_tup, n_dead_tup, last_autovacuum,\n       autovacuum_count, n_mod_since_analyze\nFROM pg_catalog.pg_stat_user_tables\nWHERE n_dead_tup > 0\nORDER BY n_dead_tup DESC LIMIT 10;",
+      "interpretation": "Look for sustained dead tuple growth relative to live rows. Check old transactions and autovacuum progress. These estimates do not measure physical bloat or energy directly."
+    }
+  }
+}
