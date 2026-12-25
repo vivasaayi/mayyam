@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CButton, CCard, CCardBody, CFormSelect, CTable } from '@coreui/react';
 import api from '../services/api';
+import RuntimeInvestigation from './RuntimeInvestigation';
 import './DataPillars.css';
 
 const labels = { review: 'Review', stale: 'Stale', unknown: 'Unknown', pass: 'Pass', empty: 'No data' };
@@ -19,9 +20,14 @@ function resultFor(row, code) {
     ? result : { status:'unknown' };
 }
 
-export function summarize(rows, code) {
+export function summarize(rows, code, runtimePillar) {
   const counts = {review:0, stale:0, unknown:0, pass:0};
-  for (const row of rows) counts[resultFor(row,code).status]++;
+  for (const row of rows) {
+    const status = runtimePillar
+      ? row.diagnostics?.find(d => d.pillar === runtimePillar)?.status
+      : resultFor(row,code).status;
+    counts[Object.hasOwn(counts,status) ? status : 'unknown']++;
+  }
   return {...counts, status:priority.find(key => counts[key]) || 'empty'};
 }
 
@@ -67,6 +73,7 @@ export default function DataPillars({ first }) {
   const [data, setData] = useState(first);
   const [account, setAccount] = useState('');
   const [region, setRegion] = useState('');
+  const [runtime, setRuntime] = useState(false);
   const [selected, setSelected] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -109,12 +116,15 @@ export default function DataPillars({ first }) {
   const filtered = scoped.filter(row => !region || row.region === region);
   const matrix = data.services.map(service => {
     const rows = filtered.filter(row => row.service === service.id);
-    return service.checks.map(check => ({service,check,rows,summary:summarize(rows,check.code)}));
+    return service.checks.map(check => ({service,check,rows,summary:summarize(rows,check.code,runtime && check.pillar)}));
   });
   const cells = matrix.flat();
   const active = cells.find(c=>c.check.code === selected) || cells.find(c=>c.summary.review)
     || cells.find(c=>c.rows.length) || cells[0];
   const reviews = cells.reduce((n,c) => n + c.summary.review, 0);
+  const runtimeReviews = filtered.reduce((count,row) =>
+    count + (row.diagnostics?.filter(d => d.status === 'review').length || 0), 0);
+  const assessed = filtered.some(row => row.diagnostics?.some(d => ['pass','review'].includes(d.status)));
   const gaps = cells.reduce((n,c) => n + c.summary.unknown + c.summary.stale, 0);
 
   return <section className="data-pillars">
@@ -134,6 +144,17 @@ export default function DataPillars({ first }) {
     </div>}
     {error && <p role="alert">{error}</p>}
     {data.unclassified > 0 && <p className="small" role="status">{data.unclassified} unclassified resources excluded across loaded accounts.</p>}
+    <div className="d-flex gap-2 align-items-center flex-wrap mb-2">
+      <div className="btn-group" role="group" aria-label="Assessment type">
+        {['Configuration','Runtime'].map((name,i) =>
+          <CButton key={name} size="sm" color="primary" variant={runtime === !!i ? undefined : 'outline'}
+            aria-current={runtime === !!i ? 'true' : undefined}
+            onClick={() => {setSelected('');setRuntime(!!i);}}>{name}</CButton>)}
+      </div>
+      {!runtime && <span className="small">{assessed
+        ? runtimeReviews + (runtimeReviews === 1 ? ' runtime check' : ' runtime checks') + ' to review'
+        : 'No current runtime assessments'}</span>}
+    </div>
     <div className="d-flex gap-3 flex-wrap mb-2">
       <span><strong>{filtered.length}</strong> resources</span>
       <span><strong>{reviews}</strong> checks to review</span>
@@ -153,13 +174,15 @@ export default function DataPillars({ first }) {
             const text = [labels[summary.status],summary[summary.status]].join(' ').trim();
             return <td key={check.code}>
               <button data-status={summary.status} aria-label={service.name+' · '+check.pillar+' · '+text}
-                aria-pressed={active === cell} aria-controls="pillar-evidence" title={check.title}
+                aria-pressed={active === cell} aria-controls="pillar-evidence" title={runtime ? check.pillar : check.title}
                 onClick={() => setSelected(check.code)}>{text}</button>
             </td>;
           })}
         </tr>)}</tbody>
       </CTable>
     </div>
-    <Evidence selection={active}/>
+    {runtime
+      ? <RuntimeInvestigation key={active.check.code} selection={active} labels={labels}/>
+      : <Evidence selection={active}/>}
   </section>;
 }

@@ -126,3 +126,40 @@ test('a sync between pages replaces older evidence without merging accounts', as
   expect(node.querySelectorAll('#pillar-evidence tbody tr')).toHaveLength(2);
   expect(node.querySelectorAll('#pillar-evidence [data-status="pass"]')).toHaveLength(1);
 });
+
+test('separates runtime findings from configuration and scopes the investigation to a resource', async () => {
+  const cpu = {name:'CPUUtilization',unit:'%',points:[[1768046100,4],[1768046400,30],[1768047000,91]]};
+  const db = {...resource('a','pass'),service:'mysql',resource_id:'orders',
+    diagnostics:pillars.map((pillar,i) => ({pillar,title:'Probe '+i,status:i===3?'review':'pass',
+      evidence:'Measured '+i,action:'Verify '+i,metrics:i===3?[cpu]:[]})),
+    investigation:{summary:'Check recent workload.',findings:[{title:'CPU spike',evidence:'Higher than baseline',action:'Review digests',confidence:'medium'}]}};
+  get.mockResolvedValue({data:{...page,resources:[db,{...db,id:'b',resource_id:'payments',diagnostics:[],investigation:null}]}});
+  await mount();
+  expect(node.textContent).toContain('1 runtime check to review');
+  await click('Runtime');
+  expect(node.querySelector('[aria-label="MYSQL · Performance efficiency · Review 1"]')
+    .getAttribute('aria-pressed')).toBe('true');
+  expect(node.textContent).toContain('Probe 3');
+  expect(node.textContent).toContain('Verify 3');
+  expect(node.textContent).toContain('Review digests');
+  expect(node.querySelector('svg[role="img"]').getAttribute('aria-label')).toContain('91 %');
+  expect(node.querySelectorAll('svg polyline')).toHaveLength(1);
+  const pick = node.querySelector('select[aria-label="Resource"]');
+  await act(async () => { pick.value='b'; pick.dispatchEvent(new Event('change',{bubbles:true})); });
+  expect(node.textContent).not.toContain('CPU spike');
+  expect(node.querySelector('svg[role="img"]')).toBeNull();
+  expect(node.textContent).toContain('MAYYAM_AWS_DATA_METRICS=true');
+  await click('Configuration');
+  expect(node.querySelector('select[aria-label="Resource"]')).toBeNull();
+});
+
+test('never treats missing or stale runtime evidence as a pass', async () => {
+  const row = {...resource('a','pass'),diagnostics:[{pillar:'Security',status:'stale',title:'Audit',metrics:[]}]};
+  get.mockResolvedValue({data:{...page,resources:[row]}});
+  await mount();
+  expect(node.textContent).toContain('No current runtime assessments');
+  await click('Runtime');
+  expect(node.querySelector('[aria-label="S3 · Security · Stale 1"]')).toBeTruthy();
+  expect(node.querySelector('[aria-label="S3 · Reliability · Unknown 1"]')).toBeTruthy();
+  expect(node.querySelector('[data-status="pass"]')).toBeNull();
+});

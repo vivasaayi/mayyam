@@ -155,6 +155,9 @@ impl RdsControlPlane {
             // Security posture: only persist when AWS reported it, so the
             // evaluator can distinguish a collected value from an uncollected
             // one (absent key -> honest data-gap finding).
+            if let Some(enabled) = db_instance.deletion_protection() {
+                resource_data.insert("deletion_protection".into(), json!(enabled));
+            }
             if let Some(storage_encrypted) = db_instance.storage_encrypted() {
                 resource_data.insert("storage_encrypted".to_string(), json!(storage_encrypted));
             }

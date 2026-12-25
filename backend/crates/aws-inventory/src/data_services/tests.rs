@@ -92,7 +92,9 @@ fn isolates_engines_and_never_projects_unreviewed_config() {
             .iter()
             .all(|r| r.status == "unknown" && r.evidence.is_none()));
     }
-    assert!(!serde_json::to_string(&report).unwrap().contains("private-marker-9bd7"));
+    assert!(!serde_json::to_string(&report)
+        .unwrap()
+        .contains("private-marker-9bd7"));
 }
 
 #[test]
@@ -116,4 +118,39 @@ fn blocks_old_and_future_evidence_and_resumes_from_last_returned_row() {
         .results
         .iter()
         .any(|s| s.status == "pass"));
+}
+
+#[test]
+fn rds_investigations_require_fresh_distinct_measurements_and_safe_output() {
+    let now = Utc::now();
+    for engine in ["mysql", "postgres"] {
+        let points: Vec<_> = (1..=24)
+            .map(|i| json!([now.timestamp() - i * 300, 91]))
+            .collect();
+        let mut db = row(
+            "RdsInstance",
+            json!({"engine":engine,"deletion_protection":false,
+            "metric_samples":{"CPUUtilization":points,"secret":"private-marker-9bd7",
+            "ReadLatency":[[now.timestamp(),0.2],[now.timestamp(),0.3]]}}),
+            now,
+        );
+        let report = |db: &Model, time| {
+            serde_json::to_value(assess(std::slice::from_ref(db), time)).unwrap()
+        };
+        let out = report(&db, now);
+        let d = &out["resources"][0]["diagnostics"];
+        assert_eq!(d.as_array().unwrap().len(), 6);
+        assert_eq!(d[1]["status"], "review");
+        assert_eq!(d[3]["status"], "review");
+        assert!(!out.to_string().contains("private-marker"));
+        assert_eq!(
+            report(&db, now + Duration::minutes(35))["resources"][0]["diagnostics"][3]["status"],
+            "stale"
+        );
+        db.resource_data["metric_samples"]["CPUUtilization"] = json!([[now.timestamp(), 150]]);
+        assert_eq!(
+            report(&db, now)["resources"][0]["diagnostics"][3]["status"],
+            "unknown"
+        );
+    }
 }

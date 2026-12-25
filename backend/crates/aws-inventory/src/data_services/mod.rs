@@ -1,5 +1,6 @@
 //! Six AWS Well-Architected perspectives, with explicit evidence coverage.
 //! These are individual screening checks, not a compliance or workload score.
+pub mod runtime;
 mod storage;
 mod streams;
 #[cfg(test)]
@@ -108,6 +109,8 @@ struct AssessmentRow<'a> {
     resource_id: &'a str,
     service: &'static str,
     refreshed_at: DateTime<Utc>,
+    diagnostics: Vec<runtime::Diagnostic>,
+    investigation: Option<runtime::inference::Investigation>,
     results: Vec<Outcome>,
 }
 
@@ -167,7 +170,10 @@ pub fn assess(rows: &[Model], now: DateTime<Utc>) -> Assessment<'_> {
             let rules = CATALOG.iter().find(|s| s.0 == service)?.2;
             let age = now - row.last_refreshed;
             let stale = age > Duration::hours(DEFAULT_STALE_AFTER_HOURS) || age < Duration::zero();
+            let diagnostics = runtime::diagnose(row, service, now.timestamp(), stale);
             Some(AssessmentRow {
+                investigation: runtime::inference::investigate(&diagnostics),
+                diagnostics,
                 id: row.id,
                 service,
                 account_id: &row.account_id,

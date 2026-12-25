@@ -16,6 +16,7 @@
 #[path = "aws_client_factory.rs"]
 pub(crate) mod client_factory;
 mod control_plane;
+mod data_metrics;
 mod data_plane;
 mod service;
 

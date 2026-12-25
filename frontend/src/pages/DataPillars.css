@@ -15,3 +15,9 @@
 .data-pillars #pillar-evidence td { overflow-wrap: anywhere; }
 .data-pillars #pillar-evidence th:nth-child(3) { width: 6rem; }
 .data-pillars #pillar-evidence th:nth-child(4) { width: 28%; }
+.data-pillars .runtime-trends {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: .75rem;
+}
+.data-pillars .runtime-trends figure { max-width: 34rem; min-width: 0; }

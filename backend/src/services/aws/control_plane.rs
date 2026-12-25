@@ -847,6 +847,7 @@ impl AwsControlPlane {
         let mut summary = Vec::new();
         let mut total_resources = 0;
 
+        let mut metrics = super::data_metrics::Collector::new();
         for resource_type in resource_types {
             // Note: The actual resource syncing will be handled by individual service modules
             // This provides the orchestration layer
@@ -1226,9 +1227,17 @@ impl AwsControlPlane {
 
             match result {
                 Ok(resources) => {
-                    // Save resources to the database
-                    for resource in &resources {
-                        // Convert to DTO for persistence
+                    let mut samples = metrics
+                        .collect(&self.aws_service, aws_account_dto, &resources)
+                        .await;
+                    for (index, resource) in resources.iter().enumerate() {
+                        // Keep the series out of the generic cloud inventory projection.
+                        let mut resource_data = resource.resource_data.clone();
+                        if let (Some(fields), Some(series)) =
+                            (resource_data.as_object_mut(), samples.remove(&index))
+                        {
+                            fields.insert("metric_samples".into(), Value::Object(series));
+                        }
                         let resource_dto = AwsResourceDto {
                             id: Some(resource.id),
                             sync_id: Some(request.sync_id),
@@ -1240,7 +1249,7 @@ impl AwsControlPlane {
                             arn: resource.arn.clone(),
                             name: resource.name.clone(),
                             tags: resource.tags.clone(),
-                            resource_data: resource.resource_data.clone(),
+                            resource_data,
                         };
 
                         // Always insert a new row per sync; schema prevents dupes per (sync_id, arn)
